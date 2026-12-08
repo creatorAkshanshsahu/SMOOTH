@@ -438,6 +438,7 @@
 </div>
 
 <audio id="webAudio" crossorigin="anonymous"></audio>
+<audio id="webAudioPlain"></audio>
 
 <script>
 const memStore = {};
@@ -485,7 +486,10 @@ let position = 0;
 let lyricsLines = ["Play any song to fetch live synced lyrics..."];
 let creditsInfo = "";
 
-const audioEl = document.getElementById("webAudio");
+const audioCors = document.getElementById("webAudio");   // routed through the EQ (needs CORS)
+const audioPlain = document.getElementById("webAudioPlain"); // fallback: plays any stream, bypasses EQ
+let audioEl = audioCors;
+let streamGen = 0;
 let audioCtx = null;
 let eqFilters = [];
 
@@ -505,14 +509,58 @@ function initWebAudioEq() {
   } catch {}
 }
 
-audioEl.addEventListener("timeupdate", () => {
+[audioCors, audioPlain].forEach(el => {
+el.addEventListener("timeupdate", () => {
+  if (el !== audioEl) return;
   if (!currentTrack || currentTrack.path) return;
   position = audioEl.currentTime || 0;
   duration = audioEl.duration || currentTrack.duration_secs || 0;
   isPaused = audioEl.paused;
   updatePlayerBar();
 });
-audioEl.addEventListener("ended", () => nextTrack());
+el.addEventListener("ended", () => { if (el === audioEl) nextTrack(); });
+});
+
+function showToast(msg) {
+  let t = document.getElementById("auraToast");
+  if (!t) {
+    t = document.createElement("div"); t.id = "auraToast";
+    t.style.cssText = "position:fixed;left:50%;bottom:90px;transform:translateX(-50%);max-width:80%;padding:10px 16px;border-radius:12px;background:rgba(20,20,20,.92);color:#fff;font:13px system-ui,sans-serif;z-index:99999;display:none;text-align:center";
+    document.body.appendChild(t);
+  }
+  t.textContent = msg; t.style.display = "block";
+  clearTimeout(t._h); t._h = setTimeout(() => { t.style.display = "none"; }, 4500);
+}
+window.__onError = showToast;
+
+function stopWeb() { audioCors.pause(); audioPlain.pause(); }
+
+// Play a web stream. First try the EQ path (CORS); if the server blocks it or the
+// load fails, retry on a plain element so the track still plays (EQ bypassed).
+function playStream(t, plain) {
+  const el = plain ? audioPlain : audioCors;
+  (plain ? audioCors : audioPlain).pause();
+  audioEl = el;
+  if (!plain) {
+    initWebAudioEq();
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  }
+  const gen = ++streamGen;
+  const fail = () => {
+    if (gen !== streamGen) return;
+    if (!plain) { playStream(t, true); return; }
+    isPaused = true; updatePlayerBar();
+    showToast("Couldn't play \"" + t.title + "\" — stream unavailable. Try another track or source.");
+  };
+  el.onerror = fail;
+  el.src = t.stream_url;
+  el.volume = parseFloat((document.getElementById("volSlider") || {}).value || 1);
+  const pr = el.play();
+  if (pr && pr.catch) pr.catch(err => {
+    if (gen !== streamGen || (err && (err.name === "AbortError" || err.name === "NotAllowedError"))) return;
+    fail();
+  });
+}
 
 function send(obj) {
   if (window.ipc && window.ipc.postMessage) window.ipc.postMessage(JSON.stringify(obj));
@@ -640,7 +688,7 @@ function playTrack(t) {
   if (!t) return;
   currentTrack = t; isPaused = false;
   if (t.stream_url && t.stream_url.startsWith("muzo:")) {
-    audioEl.pause();
+    streamGen++; stopWeb();
     t.path = t.stream_url;
     document.getElementById("deskTitle").textContent = "Buffering 24-bit FLAC · " + t.title;
     send({
@@ -652,14 +700,11 @@ function playTrack(t) {
       api_key: getMuzoKey()
     });
   } else if (t.path) {
-    audioEl.pause();
+    streamGen++; stopWeb();
     send({ cmd: "play", path: t.path });
   } else if (t.stream_url && !t.stream_url.startsWith("qobuz-track:")) {
     send({ cmd: "pause" });
-    initWebAudioEq();
-    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
-    audioEl.src = t.stream_url;
-    audioEl.play().catch(() => {});
+    playStream(t, false);
   }
   lyricsLines = ["Fetching live lyrics..."];
   creditsInfo = "Loading MusicBrainz credits...";
@@ -1082,7 +1127,7 @@ window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("deskSeek").addEventListener("change", (e) => seekTo(e.target.value));
   document.getElementById("spatialBtn").addEventListener("click", cycleSpatial);
   document.getElementById("volSlider").addEventListener("input", (e) => {
-    const v = parseFloat(e.target.value); audioEl.volume = v; send({ cmd: "set_volume", vol: v });
+    const v = parseFloat(e.target.value); audioCors.volume = v; audioPlain.volume = v; send({ cmd: "set_volume", vol: v });
   });
 
   renderAll();

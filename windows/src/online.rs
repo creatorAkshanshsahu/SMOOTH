@@ -143,7 +143,7 @@ fn parse_audius_tracks(arr: &[Value]) -> Vec<OnlineTrack> {
                 cover,
                 duration_secs: dur,
                 stream_url: format!(
-                    "https://discoveryprovider.audius.co/v1/tracks/{id}/stream?app_name=AuraMusic"
+                    "https://api.audius.co/v1/tracks/{id}/stream?app_name=AuraMusic"
                 ),
                 source: "Audius".to_string(),
                 quality_label: "320 kbps Full Stream".to_string(),
@@ -161,7 +161,7 @@ pub fn fetch_home_bundle() -> HomeBundle {
     std::thread::scope(|s| {
         let h_audius = s.spawn(|| {
             let mut list = Vec::new();
-            if let Some(v) = get_json("https://discoveryprovider.audius.co/v1/tracks/trending?app_name=AuraMusic&limit=10") {
+            if let Some(v) = get_json("https://api.audius.co/v1/tracks/trending?app_name=AuraMusic&limit=10") {
                 if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
                     list.extend(parse_audius_tracks(arr));
                 }
@@ -281,7 +281,7 @@ pub fn search_online(query: &str) -> Vec<OnlineTrack> {
         let h_au = s.spawn(|| {
             let mut list = Vec::new();
             if let Some(v) = get_json(&format!(
-                "https://discoveryprovider.audius.co/v1/tracks/search?query={q}&app_name=AuraMusic&limit=12"
+                "https://api.audius.co/v1/tracks/search?query={q}&app_name=AuraMusic&limit=12"
             )) {
                 if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
                     list.extend(parse_audius_tracks(arr));
