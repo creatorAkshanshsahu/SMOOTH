@@ -1,0 +1,62 @@
+name: Build Windows EXE and Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+      - name: Build aura-music.exe
+        working-directory: windows
+        run: cargo build --release
+      - name: Upload Windows EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura-music-windows-exe
+          path: windows/target/release/aura-music.exe
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and sign aura-music-mobile.apk
+        run: |
+          set -e
+          SDK="$ANDROID_HOME"
+          BT="$SDK/build-tools/34.0.0"
+          JAR="$SDK/platforms/android-34/android.jar"
+          if [ ! -d "$BT" ] || [ ! -f "$JAR" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34"
+          fi
+
+          mkdir -p android/build/obj android/build/dex
+          "$BT/aapt2" link -o android/build/base.apk --manifest android/AndroidManifest.xml -I "$JAR" -A android/assets
+          javac --release 11 -classpath "$JAR" -d android/build/obj android/src/com/auramusic/player/MainActivity.java
+          "$BT/d8" --lib "$JAR" --output android/build/dex $(find android/build/obj -name '*.class')
+
+          cp android/build/base.apk android/build/unaligned.apk
+          (cd android/build/dex && zip -u ../unaligned.apk classes.dex)
+          "$BT/zipalign" -f 4 android/build/unaligned.apk android/build/aligned.apk
+
+          keytool -genkey -v -keystore android/build/debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=AuraMusic,O=Android,C=US"
+          "$BT/apksigner" sign --ks android/build/debug.keystore --ks-pass pass:android \
+            --key-pass pass:android --out android/aura-music-mobile.apk android/build/aligned.apk
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura-music-android-apk
+          path: android/aura-music-mobile.apk
