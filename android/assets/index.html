@@ -2,438 +2,168 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>Aura Music</title>
 <style>
   :root {
+    --bg: #0B0B0F;
+    --card: #15151C;
     --lime: #C8E84B;
-    --obsidian: #0B0B0F;
-    --surface: rgba(24, 26, 34, 0.72);
-    --pill: rgba(255, 255, 255, 0.08);
-    --border: rgba(255, 255, 255, 0.14);
+    --crimson: #E11D48;
     --text: #F5F6F8;
-    --muted: rgba(245, 246, 248, 0.58);
-    --atmos: #F5C451;
-    --s360: #38BDF8;
+    --muted: rgba(245, 246, 248, 0.60);
+    --border: rgba(255, 255, 255, 0.10);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; font-family: -apple-system, BlinkMacSystemFont, "Roboto", "Segoe UI", sans-serif; user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
+
+  .ambient {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background: radial-gradient(circle at 15% 0%, rgba(225, 29, 72, 0.28), transparent 48%),
+                radial-gradient(circle at 85% 12%, rgba(168, 85, 247, 0.22), transparent 45%);
   }
 
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; user-select: none; }
+  .app { position: relative; z-index: 1; width: 100%; height: 100%; display: flex; flex-direction: column; }
+  .scroll-view { flex: 1; overflow-y: auto; padding: 16px 16px 148px; }
+  .scroll-view::-webkit-scrollbar { display: none; }
 
-  body {
-    height: 100vh;
-    overflow: hidden;
-    color: var(--text);
-    background: #0c0d12;
-    position: relative;
-  }
-
-  /* Dynamic ambient backdrop */
-  .ambient-bg {
-    position: fixed;
-    inset: -40px;
-    z-index: 0;
-    background:
-      radial-gradient(circle at 15% 15%, rgba(168, 85, 247, 0.34), transparent 45%),
-      radial-gradient(circle at 85% 20%, rgba(56, 189, 248, 0.22), transparent 42%),
-      radial-gradient(circle at 70% 88%, rgba(200, 232, 75, 0.18), transparent 46%),
-      linear-gradient(145deg, #0d0e14 0%, #161822 100%);
-    filter: blur(28px);
-    pointer-events: none;
-  }
-
-  .app-shell {
-    position: relative;
-    z-index: 1;
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
-    padding: 16px 22px 18px;
-    gap: 14px;
-  }
-
-  .glass {
-    background: var(--pill);
-    backdrop-filter: blur(32px);
-    -webkit-backdrop-filter: blur(32px);
-    border: 1px solid var(--border);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
-  }
-
-  /* Top Floating Bar */
-  .top-bar {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    flex-shrink: 0;
-  }
-
-  .search-pill {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    width: min(600px, 64vw);
-  }
-
-  .search-input {
-    flex: 1;
-    background: transparent;
-    border: none;
-    outline: none;
-    color: var(--text);
-    font-size: 13.5px;
-    padding: 4px 6px;
-  }
-  .search-input::placeholder { color: var(--muted); }
-
-  .mode-switch {
-    display: flex;
-    gap: 4px;
-    padding: 4px;
-    border-radius: 999px;
-  }
-  .mode-btn {
-    border: none;
-    border-radius: 999px;
-    padding: 6px 14px;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    background: transparent;
-    color: var(--muted);
-    transition: 0.18s ease;
-  }
-  .mode-btn.active { background: var(--lime); color: #0B0B0F; }
-
+  /* Header & Search */
+  .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .hdr-title { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
   .icon-btn {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    border: none;
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--text);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: 0.16s ease;
-    flex-shrink: 0;
+    width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.08); color: var(--text);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
   }
-  .icon-btn:hover { background: rgba(255, 255, 255, 0.18); transform: scale(1.06); }
-  .icon-btn.active { background: #fff; color: #0B0B0F; }
-  .icon-btn.lime { background: var(--lime); color: #0B0B0F; }
-  .icon-btn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .icon-btn.lime { background: var(--lime); color: #0B0B0F; border-color: var(--lime); }
+  .icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* Desktop Layout */
-  .desktop-body {
-    flex: 1;
-    display: flex;
-    gap: 16px;
-    min-height: 0;
+  .search-box {
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(255,255,255,0.07); border: 1px solid var(--border);
+    border-radius: 999px; padding: 6px 12px; margin-bottom: 14px;
   }
-  .desktop-body.hidden, .bottom-player.hidden { display: none; }
-
-  .left-dock {
-    align-self: center;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 12px 9px;
-    border-radius: 999px;
+  .search-box input {
+    flex: 1; background: transparent; border: none; outline: none; color: var(--text); font-size: 14px;
   }
+  .search-box input::placeholder { color: var(--muted); }
 
-  .main-canvas {
-    flex: 1;
-    background: var(--surface);
-    backdrop-filter: blur(40px);
-    -webkit-backdrop-filter: blur(40px);
-    border: 1px solid var(--border);
-    border-radius: 26px;
-    padding: 24px 28px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
-  }
-  .main-canvas::-webkit-scrollbar { width: 6px; }
-  .main-canvas::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 99px; }
-
-  .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 12px; flex-wrap: wrap; }
-  .section-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
-
-  .chip-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  /* Chips */
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 14px; }
+  .chips::-webkit-scrollbar { display: none; }
   .chip {
-    border: 1px solid rgba(255,255,255,0.12);
-    background: rgba(255,255,255,0.07);
-    color: var(--text);
-    padding: 7px 14px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: 0.16s;
+    white-space: nowrap; border: 1px solid var(--border); background: rgba(255,255,255,0.07);
+    color: var(--text); padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
   }
-  .chip:hover { background: rgba(255,255,255,0.15); }
   .chip.active { background: var(--lime); color: #0B0B0F; border-color: var(--lime); }
 
-  .cards-row {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
-    gap: 14px;
+  /* Featured 2-col Cards (Crimson/Orange + Lavender) */
+  .feat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
+  .feat-card {
+    border-radius: 20px; padding: 16px; min-height: 118px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    position: relative; overflow: hidden;
   }
+  .feat-crimson { background: linear-gradient(135deg, #FB7185 0%, #E11D48 100%); color: #fff; }
+  .feat-lavender { background: linear-gradient(135deg, #E2C6FF 0%, #A855F7 100%); color: #161024; }
+  .feat-title { font-size: 16px; font-weight: 700; }
+  .feat-sub { font-size: 11.5px; opacity: 0.85; margin-top: 2px; }
 
-  .album-card {
-    background: rgba(255, 255, 255, 0.055);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    border-radius: 18px;
-    padding: 11px;
-    cursor: pointer;
-    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.2s ease, border-color 0.2s ease;
-  }
-  .album-card:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255,255,255,0.22); transform: translateY(-4px); }
-  .album-card.playing, .track-row.playing { border-color: var(--lime); background: rgba(200, 232, 75, 0.10); box-shadow: 0 0 24px rgba(200, 232, 75, 0.14); }
-
-  .art-box {
-    width: 100%;
-    aspect-ratio: 1;
-    border-radius: 12px;
-    background: linear-gradient(135deg, #2d2648, #192638);
-    position: relative;
-    overflow: hidden;
-    margin-bottom: 10px;
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    padding: 8px;
-  }
-  .art-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .q-badge {
-    position: relative;
-    z-index: 2;
-    font-size: 9.5px;
-    font-weight: 700;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: rgba(11, 11, 15, 0.78);
-    border: 1px solid rgba(255,255,255,0.16);
-    color: var(--lime);
-    letter-spacing: 0.3px;
-  }
-  .play-hover {
-    position: relative;
-    z-index: 2;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    background: var(--lime);
-    color: #0B0B0F;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    opacity: 0;
-    transform: translateY(4px);
-    transition: 0.18s;
-  }
-  .album-card:hover .play-hover { opacity: 1; transform: translateY(0); }
-
-  .card-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .card-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
-
-  .split-bottom { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 22px; }
-  .split-bottom > div { min-width: 0; }
-  .artists-row { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 6px; }
-  .artists-row::-webkit-scrollbar { height: 4px; }
-  .artists-row::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 99px; }
-
-  .artist-item { text-align: center; min-width: 80px; cursor: pointer; }
-  .artist-avatar {
-    width: 72px; height: 72px; border-radius: 50%; margin: 0 auto 8px;
-    background: linear-gradient(135deg, #6366f1, #ec4899);
-    border: 2px solid rgba(255,255,255,0.18); overflow: hidden;
-    display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 20px;
-  }
-  .artist-avatar img { width: 100%; height: 100%; object-fit: cover; }
-
-  .continue-list { display: flex; flex-direction: column; gap: 8px; }
+  /* Track Rows */
+  .sec-title { font-size: 16px; font-weight: 700; margin: 10px 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  .track-list { display: flex; flex-direction: column; gap: 9px; }
   .track-row {
-    display: flex; align-items: center; gap: 12px; padding: 9px 12px;
-    border-radius: 14px; background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.08); cursor: pointer; transition: 0.16s;
+    display: flex; align-items: center; gap: 12px; padding: 9px 11px;
+    border-radius: 16px; background: var(--card); border: 1px solid rgba(255,255,255,0.06);
   }
-  .track-row:hover { background: rgba(255, 255, 255, 0.13); }
-  .track-thumb {
-    width: 44px; height: 44px; border-radius: 10px; flex-shrink: 0; overflow: hidden;
-    display: flex; align-items: center; justify-content: center; font-weight: 700;
-    background: #232433;
+  .track-row.playing { border-color: var(--lime); background: rgba(200, 232, 75, 0.10); }
+  .thumb {
+    width: 46px; height: 46px; border-radius: 12px; background: #222330; overflow: hidden;
+    flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-weight: 700;
   }
-  .track-thumb img { width: 100%; height: 100%; object-fit: cover; }
-  .track-meta { flex: 1; min-width: 0; }
-  .pill-tag { font-size: 10.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,0.10); color: var(--text); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .meta { flex: 1; min-width: 0; }
+  .t-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .badge { font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: rgba(200,232,75,0.14); color: var(--lime); }
 
-  /* Bottom Floating Player Pill */
-  .bottom-player {
-    align-self: center;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 16px;
-    border-radius: 999px;
-    width: min(820px, 94vw);
-    flex-shrink: 0;
+  /* Now Playing Full Screen */
+  .np-wrap { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 8px; }
+  .np-art {
+    width: 220px; height: 220px; border-radius: 50%; margin: 18px 0 18px;
+    background: linear-gradient(135deg, #e11d48, #6366f1);
+    border: 3px solid rgba(255,255,255,0.18); overflow: hidden;
+    display: flex; align-items: center; justify-content: center; font-size: 48px;
+    box-shadow: 0 22px 60px rgba(0,0,0,0.65);
   }
-  .now-capsule {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    background: rgba(0, 0, 0, 0.28);
-    padding: 5px 12px;
-    border-radius: 999px;
-    min-width: 0;
+  .np-art img { width: 100%; height: 100%; object-fit: cover; }
+  @keyframes spinSlow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .spin { animation: spinSlow 10s linear infinite; }
+
+  .lyrics-box { margin: 14px 0 18px; line-height: 1.65; min-height: 76px; }
+  .lyrics-dim { font-size: 13px; color: rgba(255,255,255,0.35); }
+  .lyrics-lit { font-size: 15px; font-weight: 600; color: #fff; }
+  .scrubber { width: 100%; accent-color: var(--lime); height: 4px; }
+  .time-row { width: 100%; display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin: 6px 0 16px; }
+  .controls { width: 100%; display: flex; justify-content: space-around; align-items: center; }
+
+  /* AI DJ Orb */
+  .orb {
+    width: 130px; height: 130px; border-radius: 50%; margin: 18px auto 14px;
+    background: radial-gradient(circle at 35% 30%, #fb7185, #be123c 55%, #180810 100%);
+    box-shadow: 0 0 50px rgba(225, 29, 72, 0.55);
+    display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px;
   }
-  .scrubber { width: 100%; accent-color: var(--lime); height: 4px; cursor: pointer; }
 
   /* EQ */
-  .eq-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 8px; background: rgba(0,0,0,0.28); padding: 16px; border-radius: 18px; border: 1px solid rgba(255,255,255,0.08); overflow-x: auto; }
-  .eq-grid.b31 { grid-template-columns: repeat(31, minmax(22px, 1fr)); gap: 4px; }
+  .eq-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; background: var(--card); padding: 14px; border-radius: 18px; margin-bottom: 14px; }
   .eq-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .eq-slider { writing-mode: vertical-lr; direction: rtl; height: 120px; accent-color: var(--lime); cursor: pointer; }
+  .eq-slider { writing-mode: vertical-lr; direction: rtl; height: 110px; accent-color: var(--lime); }
 
-  .field-box { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-  .field-box label { font-size: 12px; color: var(--muted); }
-  .field-box input {
-    background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.14);
-    border-radius: 10px; padding: 10px 12px; color: var(--text); outline: none; font-size: 13px;
+  /* Fields */
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .field input { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; color: var(--text); font-size: 13.5px; outline: none; }
+
+  /* Floating Mini Player + Bottom Dock */
+  .mini-player {
+    position: fixed; left: 14px; right: 14px; bottom: 76px; z-index: 9;
+    background: rgba(24, 24, 32, 0.94); backdrop-filter: blur(20px);
+    border: 1px solid var(--border); border-radius: 18px;
+    padding: 8px 12px; display: flex; align-items: center; gap: 10px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.55);
   }
+  .mini-player.hidden { display: none; }
 
-  /* Retro Skins */
-  @keyframes spinSlow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  .spin-art { animation: spinSlow 9s linear infinite; }
-  .retro-deck { width: 240px; height: 150px; margin: 16px auto; border-radius: 18px; background: linear-gradient(145deg, #24252e, #121319); border: 2px solid rgba(255,255,255,0.16); padding: 14px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 18px 40px rgba(0,0,0,0.55); }
-  .cassette-reels { display: flex; justify-content: space-around; align-items: center; background: #0b0b10; border-radius: 10px; padding: 12px; border: 1px solid rgba(255,255,255,0.12); }
-  .reel { width: 42px; height: 42px; border-radius: 50%; border: 4px dashed var(--lime); }
-
-  /* Mobile View */
-  .mobile-stage { flex: 1; display: none; align-items: center; justify-content: center; min-height: 0; }
-  .mobile-stage.active { display: flex; }
-  .phone-frame {
-    width: 390px; height: min(740px, 86vh); background: var(--obsidian);
-    border-radius: 38px; border: 2px solid rgba(255,255,255,0.15);
-    box-shadow: 0 28px 80px rgba(0,0,0,0.7); display: flex; flex-direction: column; overflow: hidden; position: relative;
+  .dock {
+    position: fixed; left: 14px; right: 14px; bottom: 14px; z-index: 10;
+    background: rgba(22, 22, 28, 0.92); backdrop-filter: blur(24px);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 7px 10px; display: flex; justify-content: space-around; align-items: center;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.6);
   }
-  .phone-glow { position: absolute; top: -60px; left: -40px; width: 280px; height: 240px; background: radial-gradient(circle, rgba(216, 180, 254, 0.34), transparent 70%); pointer-events: none; }
-  .phone-content { flex: 1; overflow-y: auto; padding: 20px 18px 90px; position: relative; z-index: 1; }
-  .phone-content::-webkit-scrollbar { display: none; }
-  .lavender-card { background: linear-gradient(135deg, #E2C6FF 0%, #B37FEB 100%); color: #161024; border-radius: 22px; padding: 18px; margin: 14px 0 18px; }
-  .lavender-card h3 { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
-  .lavender-card p { font-size: 12px; opacity: 0.8; margin-bottom: 14px; max-width: 85%; }
-  .np-circle { width: 200px; height: 200px; border-radius: 50%; margin: 16px auto; background: linear-gradient(135deg, #6366f1, #ec4899); border: 3px solid rgba(255,255,255,0.18); overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 46px; font-weight: 700; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
-  .np-circle img { width: 100%; height: 100%; object-fit: cover; }
-  .lyrics-preview { text-align: center; margin: 12px 0 16px; font-size: 13px; line-height: 1.6; }
-  .lyrics-preview .dim { color: rgba(255,255,255,0.34); }
-  .lyrics-preview .lit { color: #fff; font-weight: 600; font-size: 14.5px; }
-  .phone-dock { position: absolute; bottom: 14px; left: 16px; right: 16px; z-index: 5; background: rgba(28, 28, 36, 0.88); backdrop-filter: blur(22px); border: 1px solid rgba(255,255,255,0.12); border-radius: 999px; padding: 8px 12px; display: flex; justify-content: space-around; align-items: center; }
 </style>
 </head>
 <body>
-<div class="ambient-bg"></div>
-<div class="app-shell">
-  <div class="top-bar">
-    <div class="glass search-pill">
-      <button class="icon-btn" id="btnHomeRefresh" title="Refresh Charts">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-      </button>
-      <input class="search-input" id="searchInput" placeholder="Search Apple, Audius, Qobuz, or any artist..." />
-      <button class="icon-btn" id="btnSearch" title="Search">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-      </button>
-    </div>
+<div class="ambient"></div>
+<div class="app">
+  <div class="scroll-view" id="view"></div>
 
-    <div class="glass mode-switch">
-      <button class="mode-btn active" id="btnWin">Windows .exe</button>
-      <button class="mode-btn" id="btnMob">Mobile UI</button>
+  <div class="mini-player hidden" id="miniPlayer">
+    <div class="thumb" id="miniThumb" style="width:38px;height:38px;border-radius:10px;">♫</div>
+    <div class="meta" id="miniMeta">
+      <div class="t-name" id="miniTitle">Not Playing</div>
+      <div class="t-sub" id="miniSub">Tap to open</div>
     </div>
+    <button class="icon-btn lime" id="miniPlayBtn" style="width:34px;height:34px;">▶</button>
   </div>
 
-  <div class="desktop-body" id="desktopBody">
-    <div class="glass left-dock">
-      <button class="icon-btn active" id="nav-home" title="Home">
-        <svg viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-      </button>
-      <button class="icon-btn" id="nav-radio" title="Live Radio">
-        <svg viewBox="0 0 24 24"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
-      </button>
-      <button class="icon-btn" id="nav-library" title="Library">
-        <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-      </button>
-      <button class="icon-btn" id="nav-eq" title="31-Band EQ & Spatial">
-        <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-      </button>
-      <button class="icon-btn" id="nav-lyrics" title="Synced Lyrics">
-        <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-      </button>
-      <button class="icon-btn" id="nav-settings" title="Settings & Accounts">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-      </button>
-    </div>
-
-    <div class="main-canvas" id="desktopCanvas"></div>
-  </div>
-
-  <div class="glass bottom-player" id="desktopPlayer">
-    <button class="icon-btn" id="btnPrev" title="Previous">
-      <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-    </button>
-    <button class="icon-btn lime" id="deskPlayBtn" title="Play / Pause">
-      <svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
-    </button>
-    <button class="icon-btn" id="btnNext" title="Next">
-      <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
-    </button>
-
-    <div class="now-capsule">
-      <div class="track-thumb" id="deskThumb" style="width:32px;height:32px;border-radius:8px;">♫</div>
-      <div style="min-width:0; flex:1;">
-        <div class="card-title" id="deskTitle">Loading Apple, Audius & Deezer...</div>
-        <div class="card-sub" id="deskSub">Click any track to play</div>
-      </div>
-      <span class="q-badge" id="deskBadge">READY</span>
-    </div>
-
-    <div style="width:140px; display:flex; align-items:center; gap:8px;">
-      <span id="deskTime" style="font-size:11px; color:var(--muted); min-width:34px;">0:00</span>
-      <input type="range" class="scrubber" id="deskSeek" min="0" max="100" value="0" />
-    </div>
-
-    <button class="chip" id="spatialBtn" style="padding:5px 10px; font-size:11px;">STEREO</button>
-    <input type="range" id="volSlider" min="0" max="1" step="0.02" value="0.85" style="width:68px; accent-color:var(--lime);" title="Volume" />
-  </div>
-
-  <div class="mobile-stage" id="mobileStage">
-    <div class="phone-frame">
-      <div class="phone-glow"></div>
-      <div class="phone-content" id="mobileContent"></div>
-      <div class="phone-dock">
-        <button class="icon-btn lime" id="mob-home">
-          <svg viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-        </button>
-        <button class="icon-btn" id="mob-np">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>
-        </button>
-        <button class="icon-btn" id="mob-radio">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/></svg>
-        </button>
-        <button class="icon-btn" id="mob-eq">
-          <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="20" y1="21" x2="20" y2="16"/></svg>
-        </button>
-        <button class="icon-btn" id="mob-settings">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
-      </div>
-    </div>
+  <div class="dock">
+    <button class="icon-btn lime" id="tab-home"><svg viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+    <button class="icon-btn" id="tab-dj"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></button>
+    <button class="icon-btn" id="tab-np"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button class="icon-btn" id="tab-radio"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/></svg></button>
+    <button class="icon-btn" id="tab-settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
   </div>
 </div>
 
@@ -441,697 +171,353 @@
 <audio id="webAudioPlain"></audio>
 
 <script>
-const memStore = {};
-function storeGet(k, def = "") {
-  try { return localStorage.getItem(k) ?? def; } catch { return memStore[k] ?? def; }
-}
-function storeSet(k, v) {
-  memStore[k] = v;
-  try { localStorage.setItem(k, v); } catch {}
-}
+const mem = {};
+function sGet(k, d = "") { try { return localStorage.getItem(k) || d; } catch { return mem[k] || d; } }
+function sSet(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch {} }
 
-const EQ_FREQS_31 = ["20","25","31.5","40","50","63","80","100","125","160","200","250","315","400","500","630","800","1k","1.25k","1.6k","2k","2.5k","3.15k","4k","5k","6.3k","8k","10k","12.5k","16k","20k"];
-const EQ_FREQS_10 = ["31","62","125","250","500","1k","2k","4k","8k","16k"];
-const PRESETS = {
-  "Flat": new Array(31).fill(0),
-  "Harman": [3.5,3.2,3,2.5,2,1.2,0.5,0,-0.5,-0.8,-1,-1,-0.5,0,0,0.2,0.5,0.8,1.2,1.5,1.8,2.2,2.5,2.5,2.2,2,1.8,1.5,1,0.5,0],
-  "Bass": [6.5,6,5.5,5,4.2,3.5,2.5,1.5,1,0.5,0,0,0,0,0,0,0,0.2,0.5,0.5,0.8,1,1,1.2,1.2,1.5,1.5,1,0.5,0,0],
-  "Vocal": [-2,-2,-1.5,-1,-0.5,0,0,0.5,1,1.5,2,2.5,3,3.5,4,4,3.5,3,2.5,2,1.5,1,0.5,0,0,-0.5,-1,-1,-1.5,-2,-2],
-};
+const DEFAULT_MUZO = "muzo_live_d15c120af3fd0af12a8683ea71952352137900586396857e";
+const DEFAULT_JAMENDO = "7f64b0b1";
 
-let shell = window.AuraBridge ? "mobile" : "desktop";
-let deskTab = "home";
-let mobTab = "home";
-let playerSkin = "circle";
-let eq31Mode = false;
-let tubeWarmth = 0;
-let djActive = false;
-let djNote = "";
-let spatialMode = "stereo";
-let eqEnabled = false;
-let eqBands = new Array(31).fill(0);
-
-let onlineTracks = [];
-let playlists = [];
-let albums = [];
-let artists = [];
+let tab = "home";
+let sourceFilter = "muzo";
+let tracks = [];
 let radioStations = [];
-let localTracks = [];
-let likedIds = new Set(JSON.parse(storeGet("aura_likes", "[]")));
-let activeListTitle = "Top Recommendation";
 let currentTrack = null;
 let isPaused = true;
 let duration = 0;
 let position = 0;
-let lyricsLines = ["Play any song to fetch live synced lyrics..."];
-let creditsInfo = "";
-
-const audioCors = document.getElementById("webAudio");   // routed through the EQ (needs CORS)
-const audioPlain = document.getElementById("webAudioPlain"); // fallback: plays any stream, bypasses EQ
-let audioEl = audioCors;
+let skin = "circle";
+let lyrics = ["Play any song to load synced lyrics..."];
+let credits = "";
+let eqBands = [0,0,0,0,0];
 let streamGen = 0;
-let audioCtx = null;
-let eqFilters = [];
 
-function initWebAudioEq() {
-  if (audioCtx) return;
-  try {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = audioCtx.createMediaElementSource(audioEl);
-    let prev = src;
-    [31,62,125,250,500,1000,2000,4000,8000,16000].forEach((f, i) => {
-      const b = audioCtx.createBiquadFilter();
-      b.type = "peaking"; b.frequency.value = f; b.Q.value = 1.4;
-      b.gain.value = eqEnabled ? eqBands[Math.min(30, Math.floor(i * 3.1))] : 0;
-      prev.connect(b); prev = b; eqFilters.push(b);
-    });
-    prev.connect(audioCtx.destination);
-  } catch {}
+const audioCors = document.getElementById("webAudio");
+const audioPlain = document.getElementById("webAudioPlain");
+let activeAudio = audioCors;
+
+function send(obj) {
+  if (window.AuraBridge && window.AuraBridge.postMessage) {
+    window.AuraBridge.postMessage(JSON.stringify(obj));
+  }
 }
 
-[audioCors, audioPlain].forEach(el => {
-el.addEventListener("timeupdate", () => {
-  if (el !== audioEl) return;
-  if (!currentTrack || currentTrack.path) return;
-  position = audioEl.currentTime || 0;
-  duration = audioEl.duration || currentTrack.duration_secs || 0;
-  isPaused = audioEl.paused;
-  updatePlayerBar();
-});
-el.addEventListener("ended", () => { if (el === audioEl) nextTrack(); });
-});
-
 function showToast(msg) {
-  let t = document.getElementById("auraToast");
+  let t = document.getElementById("toast");
   if (!t) {
-    t = document.createElement("div"); t.id = "auraToast";
-    t.style.cssText = "position:fixed;left:50%;bottom:90px;transform:translateX(-50%);max-width:80%;padding:10px 16px;border-radius:12px;background:rgba(20,20,20,.92);color:#fff;font:13px system-ui,sans-serif;z-index:99999;display:none;text-align:center";
+    t = document.createElement("div"); t.id = "toast";
+    t.style.cssText = "position:fixed;left:50%;bottom:140px;transform:translateX(-50%);background:rgba(20,20,26,.95);color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;z-index:999;border:1px solid rgba(255,255,255,.15);max-width:86%;text-align:center;";
     document.body.appendChild(t);
   }
   t.textContent = msg; t.style.display = "block";
-  clearTimeout(t._h); t._h = setTimeout(() => { t.style.display = "none"; }, 4500);
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 3800);
 }
 window.__onError = showToast;
 
-function stopWeb() { audioCors.pause(); audioPlain.pause(); }
+[audioCors, audioPlain].forEach(el => {
+  el.addEventListener("timeupdate", () => {
+    if (el !== activeAudio || !currentTrack || (currentTrack.stream_url || "").startsWith("muzo:")) return;
+    position = el.currentTime || 0;
+    duration = el.duration || currentTrack.duration_secs || 0;
+    isPaused = el.paused;
+    updateMini();
+    if (tab === "np") updateNpTime();
+  });
+  el.addEventListener("ended", () => { if (el === activeAudio) nextTrack(); });
+});
 
-// Play a web stream. First try the EQ path (CORS); if the server blocks it or the
-// load fails, retry on a plain element so the track still plays (EQ bypassed).
-function playStream(t, plain) {
+function playWebStream(t, plain) {
   const el = plain ? audioPlain : audioCors;
   (plain ? audioCors : audioPlain).pause();
-  audioEl = el;
-  if (!plain) {
-    initWebAudioEq();
-    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
-  }
+  activeAudio = el;
   const gen = ++streamGen;
-  const fail = () => {
+  el.onerror = () => {
     if (gen !== streamGen) return;
-    if (!plain) { playStream(t, true); return; }
-    isPaused = true; updatePlayerBar();
-    showToast("Couldn't play \"" + t.title + "\" — stream unavailable. Try another track or source.");
+    if (!plain) { playWebStream(t, true); return; }
+    isPaused = true; updateMini();
+    showToast("Stream unavailable: " + t.title);
   };
-  el.onerror = fail;
   el.src = t.stream_url;
-  el.volume = parseFloat((document.getElementById("volSlider") || {}).value || 1);
-  const pr = el.play();
-  if (pr && pr.catch) pr.catch(err => {
-    if (gen !== streamGen || (err && (err.name === "AbortError" || err.name === "NotAllowedError"))) return;
-    fail();
+  el.play().catch(err => {
+    if (gen !== streamGen || (err && err.name === "AbortError")) return;
+    if (!plain) playWebStream(t, true);
   });
 }
 
-function send(obj) {
-  if (window.ipc && window.ipc.postMessage) window.ipc.postMessage(JSON.stringify(obj));
-  else if (window.AuraBridge && window.AuraBridge.postMessage) window.AuraBridge.postMessage(JSON.stringify(obj));
-}
-
-window.__onHomeLoaded = (bundle) => {
-  onlineTracks = (bundle && bundle.tracks) || [];
-  playlists = (bundle && bundle.playlists) || [];
-  albums = (bundle && bundle.albums) || [];
-  artists = (bundle && bundle.artists) || [];
-  activeListTitle = "Top Recommendation";
-  if (!currentTrack && onlineTracks.length) {
-    document.getElementById("deskTitle").textContent = "Ready · " + onlineTracks[0].title;
-    document.getElementById("deskSub").textContent = onlineTracks[0].artist + " · Muzo Lossless FLAC";
-  }
-  renderAll();
+window.__onHomeLoaded = (b) => {
+  tracks = (b && b.tracks) || [];
+  render();
 };
-
-window.__onSearchBundle = (bundle) => {
-  onlineTracks = (bundle && bundle.tracks) || [];
-  albums = (bundle && bundle.albums) || [];
-  playlists = (bundle && bundle.playlists) || [];
-  if (bundle && bundle.artists && bundle.artists.length) artists = bundle.artists;
-  activeListTitle = `Search: "${document.getElementById("searchInput").value}"`;
-  deskTab = "home";
-  renderAll();
+window.__onSearchLoaded = (list) => {
+  tracks = list || [];
+  tab = "home";
+  render();
 };
-
-window.__onSearchLoaded = (tracks) => {
-  onlineTracks = tracks || [];
-  activeListTitle = `Search: "${document.getElementById("searchInput").value}"`;
-  deskTab = "home";
-  renderAll();
+window.__onSearchBundle = (b) => {
+  tracks = (b && b.tracks) || [];
+  tab = "home";
+  render();
 };
-
-window.__onPlaylistLoaded = (tracks) => { onlineTracks = tracks || []; deskTab = "home"; renderAll(); };
-window.__onRadioLoaded = (stations) => { radioStations = stations || []; renderAll(); };
-window.__onLibraryLoaded = (tracks) => { localTracks = tracks || []; renderAll(); };
-window.__onLyricsLoaded = (data) => {
-  const raw = (data && (data.plainLyrics || data.syncedLyrics)) || "";
+window.__onRadioLoaded = (list) => {
+  radioStations = list || [];
+  render();
+};
+window.__onLyricsLoaded = (d) => {
+  const raw = (d && (d.plainLyrics || d.syncedLyrics)) || "";
   if (raw) {
-    lyricsLines = raw.replace(/\[[^\]]+\]/g, "").split("\n").map(s => s.trim()).filter(Boolean).slice(0, 32);
-    renderAll();
+    lyrics = raw.replace(/\[[^\]]+\]/g, "").split("\n").map(s => s.trim()).filter(Boolean).slice(0, 24);
+    if (tab === "np") render();
   }
+};
+window.__onCreditsLoaded = (d) => {
+  const mb = d && d.mb && d.mb.recordings && d.mb.recordings[0];
+  if (mb) credits = (mb.releases && mb.releases[0] ? mb.releases[0].title : "") || "";
 };
 window.__onState = (st) => {
-  if (!currentTrack || !currentTrack.path) return;
-  isPaused = st.paused; duration = st.duration || 0; position = st.position || 0;
-  updatePlayerBar();
-};
-window.__onCreditsLoaded = (data) => {
-  const mb = data && data.mb;
-  const rec = mb && mb.recordings && mb.recordings[0];
-  const tadb = data && data.tadb && data.tadb.artists && data.tadb.artists[0];
-  const parts = [];
-  if (rec) {
-    const rel = rec.releases && rec.releases[0];
-    const tags = (rec.tags || []).slice(0, 4).map(t => t.name).join(", ");
-    parts.push(`MusicBrainz · ${rel ? rel.title : "Single"}${rel && rel.date ? " (" + rel.date + ")" : ""}${tags ? " · " + tags : ""}`);
-  }
-  if (tadb) {
-    const bio = (tadb.strBiographyEN || "").slice(0, 200);
-    parts.push(`TheAudioDB · ${tadb.strArtist || ""} (${tadb.strGenre || "Music"}, ${tadb.strCountry || ""})${bio ? " — " + bio + "..." : ""}`);
-  }
-  creditsInfo = parts.length ? parts.join(" | ") : "No external credits found.";
-  renderAll();
+  if (!currentTrack) return;
+  isPaused = !!st.paused;
+  if (typeof st.position === "number") position = st.position;
+  if (typeof st.duration === "number" && st.duration > 0) duration = st.duration;
+  updateMini();
+  if (tab === "np") updateNpTime();
 };
 
-window.__onAudiometaLoaded = (data) => {
-  if (!data) return;
-  const item = (data.tracks && data.tracks[0]) || (data.results && data.results[0]) || data.data?.[0] || data;
-  const bpm = item.bpm || item.tempo;
-  const key = item.musical_key || item.key;
-  if (bpm || key) {
-    djNote = `Pulse AI DJ · ${currentTrack ? currentTrack.title : "Track"} (${bpm ? bpm + " BPM" : ""}${bpm && key ? " · " : ""}${key || ""})`;
-    renderAll();
-  }
-};
-
-window.__onCustomHome = (data) => {
-  if (!data) { alert("Could not reach custom server or invalid JSON."); return; }
-  const list = data.tracks || data.playlists || [];
-  if (Array.isArray(list) && list.length) {
-    onlineTracks = list.map((x, i) => ({
-      id: String(x.id || i), title: x.title || x.name || "Untitled",
-      artist: x.artist || x.curator || "Custom Server", album: x.album || "",
-      cover: x.artworkURL || x.cover || "", duration_secs: x.duration || 180,
-      stream_url: x.stream_url || "", source: "Custom Server",
-      quality_label: x.audioQuality || "Custom Backend",
-      badge: x.isDolbyAtmos ? "ATMOS" : x.isHiRes ? "24-BIT" : "CUSTOM",
-    }));
-    activeListTitle = "Custom Server"; deskTab = "home"; renderAll();
-  }
-};
-
-const DEFAULT_MUZO_KEY = "muzo_live_d15c120af3fd0af12a8683ea71952352137900586396857e";
-const DEFAULT_JAMENDO_ID = "7f64b0b1";
-function getMuzoKey() { return storeGet("muzo_key") || DEFAULT_MUZO_KEY; }
-function getJamendoId() { return storeGet("jamendo_id") || DEFAULT_JAMENDO_ID; }
-
-function loadHome() {
-  const mk = getMuzoKey();
-  if (mk) send({ cmd: "muzo_home", api_key: mk });
-  else send({ cmd: "fetch_home" });
-}
-
-function runOnlineSearch() {
-  const q = document.getElementById("searchInput").value.trim();
-  if (!q) return;
-  const mk = getMuzoKey();
-  const qApp = storeGet("qobuz_app_id"), qTok = storeGet("qobuz_tok");
-  if (mk) send({ cmd: "muzo_search", query: q, api_key: mk });
-  else if (qApp) send({ cmd: "qobuz_search", query: q, app_id: qApp, user_token: qTok });
-  else send({ cmd: "search_online", query: q });
-}
-
-function getActiveList() {
-  if (deskTab === "radio" || (shell === "mobile" && mobTab === "radio")) return radioStations;
-  if (deskTab === "library") return localTracks.length ? localTracks : onlineTracks.filter(t => likedIds.has(t.id));
-  return onlineTracks;
-}
-
-function playTrack(t) {
-  if (!t) return;
-  currentTrack = t; isPaused = false;
-  if (t.stream_url && t.stream_url.startsWith("muzo:")) {
-    streamGen++; stopWeb();
-    t.path = t.stream_url;
-    document.getElementById("deskTitle").textContent = "Buffering 24-bit FLAC · " + t.title;
-    send({
-      cmd: "play_muzo",
-      video_id: t.stream_url.slice(5),
-      title: t.title,
-      artist: t.artist,
-      duration_secs: t.duration_secs || 200,
-      api_key: getMuzoKey()
-    });
-  } else if (t.path) {
-    streamGen++; stopWeb();
-    send({ cmd: "play", path: t.path });
-  } else if (t.stream_url && !t.stream_url.startsWith("qobuz-track:")) {
-    send({ cmd: "pause" });
-    playStream(t, false);
-  }
-  lyricsLines = ["Fetching live lyrics..."];
-  creditsInfo = "Loading MusicBrainz credits...";
-  send({ cmd: "fetch_lyrics", artist: t.artist, title: t.title });
-  send({ cmd: "fetch_credits", artist: t.artist, title: t.title });
-  const amKey = storeGet("audiometa_key");
-  if (amKey) send({ cmd: "fetch_audiometa", query: `${t.artist} ${t.title}`, api_key: amKey });
-  updatePlayerBar();
-  renderAll();
-}
-
-function togglePlay() {
-  if (!currentTrack) { playTrack(getActiveList()[0]); return; }
-  if (isPaused) {
-    if (currentTrack.path) send({ cmd: "resume" });
-    else audioEl.play().catch(() => {});
-    isPaused = false;
-  } else {
-    audioEl.pause();
-    send({ cmd: "pause" });
-    isPaused = true;
-  }
-  updatePlayerBar();
-}
-
-function openCollection(kind, id, title) {
-  activeListTitle = title;
-  send({ cmd: "muzo_collection", kind, id, api_key: getMuzoKey() });
-}
-
-function nextTrack() {
-  const list = getActiveList(); if (!list.length) return;
-  const idx = list.findIndex(x => x.id === currentTrack?.id);
-  playTrack(list[(idx + 1) % list.length]);
-}
-function prevTrack() {
-  const list = getActiveList(); if (!list.length) return;
-  const idx = list.findIndex(x => x.id === currentTrack?.id);
-  playTrack(list[(idx - 1 + list.length) % list.length]);
-}
-
-function seekTo(pct) {
-  if (!duration) return;
-  const secs = (parseFloat(pct) / 100) * duration;
-  if (currentTrack && currentTrack.path) send({ cmd: "seek", secs });
-  else audioEl.currentTime = secs;
-}
-
-function toggleLike(id, e) {
-  if (e) e.stopPropagation();
-  if (likedIds.has(id)) likedIds.delete(id); else likedIds.add(id);
-  storeSet("aura_likes", JSON.stringify([...likedIds]));
-  renderAll();
-}
-
-function cycleSpatial() {
-  const order = ["stereo", "atmos", "360"];
-  spatialMode = order[(order.indexOf(spatialMode) + 1) % order.length];
-  send({ cmd: "set_spatial", mode: spatialMode });
-  updatePlayerBar(); renderAll();
-}
-
-function setEqBand(idx, val) {
-  const v = parseFloat(val);
-  if (eq31Mode) eqBands[idx] = v;
-  else {
-    const start = Math.floor(idx * 3.1);
-    for (let k = start; k < Math.min(31, start + 3); k++) eqBands[k] = v;
-    if (eqFilters[idx]) eqFilters[idx].gain.value = v;
-  }
-  eqEnabled = true;
-  send({ cmd: "set_eq", enabled: eqEnabled, bands: eqBands, tube_warmth: tubeWarmth, limiter: true });
-}
-
-function applyPreset(name) {
-  eqBands = [...PRESETS[name]];
-  eqEnabled = name !== "Flat";
-  eqFilters.forEach((f, i) => f.gain.value = eqEnabled ? eqBands[Math.min(30, Math.floor(i * 3.1))] : 0);
-  send({ cmd: "set_eq", enabled: eqEnabled, bands: eqBands, tube_warmth: tubeWarmth, limiter: true });
-  renderAll();
-}
-
-function importAutoEq(input) {
-  const file = input.files && input.files[0]; if (!file) return;
-  const r = new FileReader();
-  r.onload = () => {
-    const newBands = new Array(31).fill(0);
-    const freqs = [20,25,31.5,40,50,63,80,100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000,6300,8000,10000,12500,16000,20000];
-    for (const line of String(r.result || "").split("\n")) {
-      const m = line.match(/Fc\s+([\d.]+)\s*Hz\s+Gain\s+([-\d.]+)\s*dB/i);
-      if (m) {
-        const fc = parseFloat(m[1]), g = parseFloat(m[2]);
-        let best = 0, bestDiff = 1e9;
-        freqs.forEach((f, i) => { if (Math.abs(f - fc) < bestDiff) { bestDiff = Math.abs(f - fc); best = i; } });
-        newBands[best] = Math.max(-12, Math.min(12, newBands[best] + g));
-      }
-    }
-    eqBands = newBands; eq31Mode = true; eqEnabled = true;
-    send({ cmd: "set_eq", enabled: true, bands: eqBands, tube_warmth: tubeWarmth, limiter: true });
-    renderAll();
-  };
-  r.readAsText(file);
-}
-
-function triggerAiDj() {
-  djActive = !djActive;
-  const t = currentTrack || getActiveList()[0];
-  if (djActive && t) {
-    djNote = `Pulse AI DJ: Playing "${t.title}" by ${t.artist} (${t.quality_label}).`;
-    try { window.speechSynthesis && window.speechSynthesis.speak(new SpeechSynthesisUtterance(djNote)); } catch {}
-    playTrack(t);
-  } else djNote = "";
-  renderAll();
-}
-
-function fmtTime(s) {
+function fmt(s) {
   const m = Math.floor((s || 0) / 60), sec = Math.floor((s || 0) % 60);
   return `${m}:${sec.toString().padStart(2, "0")}`;
 }
 
-function updatePlayerBar() {
-  const btn = document.getElementById("deskPlayBtn");
-  btn.innerHTML = isPaused
-    ? `<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>`
-    : `<svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/></svg>`;
-  if (currentTrack) {
-    document.getElementById("deskTitle").textContent = currentTrack.title;
-    document.getElementById("deskSub").textContent = `${currentTrack.artist} · ${currentTrack.quality_label}`;
-    document.getElementById("deskBadge").textContent = currentTrack.badge || "HI-RES";
-    const th = document.getElementById("deskThumb");
-    th.innerHTML = currentTrack.cover ? `<img src="${currentTrack.cover}" />` : "♫";
+function playTrack(t) {
+  if (!t) return;
+  currentTrack = t;
+  isPaused = false;
+  position = 0;
+  duration = t.duration_secs || 180;
+  if ((t.stream_url || "").startsWith("muzo:")) {
+    streamGen++; audioCors.pause(); audioPlain.pause();
+    showToast("Loading FLAC: " + t.title);
+    send({ cmd: "play_muzo", video_id: t.stream_url.slice(5), title: t.title, artist: t.artist, duration_secs: duration, api_key: sGet("muzo_key", DEFAULT_MUZO) });
+  } else if (t.stream_url) {
+    send({ cmd: "pause" });
+    playWebStream(t, false);
   }
-  document.getElementById("deskSeek").value = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
-  document.getElementById("deskTime").textContent = fmtTime(position);
-  document.getElementById("spatialBtn").textContent = spatialMode.toUpperCase();
+  lyrics = ["Loading lyrics..."];
+  send({ cmd: "fetch_lyrics", artist: t.artist, title: t.title });
+  updateMini();
+  render();
 }
 
-function setShell(s) {
-  shell = s;
-  document.getElementById("btnWin").classList.toggle("active", s === "desktop");
-  document.getElementById("btnMob").classList.toggle("active", s === "mobile");
-  document.getElementById("desktopBody").classList.toggle("hidden", s !== "desktop");
-  document.getElementById("desktopPlayer").classList.toggle("hidden", s !== "desktop");
-  document.getElementById("mobileStage").classList.toggle("active", s === "mobile");
-  renderAll();
+function togglePlay() {
+  if (!currentTrack) { if (tracks[0]) playTrack(tracks[0]); return; }
+  if ((currentTrack.stream_url || "").startsWith("muzo:")) {
+    send({ cmd: isPaused ? "resume" : "pause" });
+    isPaused = !isPaused;
+  } else {
+    if (activeAudio.paused) { activeAudio.play().catch(() => {}); isPaused = false; }
+    else { activeAudio.pause(); isPaused = true; }
+  }
+  updateMini();
+  if (tab === "np") render();
+}
+
+function nextTrack() {
+  const list = tab === "radio" ? radioStations : tracks;
+  if (!list.length) return;
+  const idx = list.findIndex(x => x.id === (currentTrack && currentTrack.id));
+  playTrack(list[(idx + 1) % list.length]);
+}
+function prevTrack() {
+  const list = tab === "radio" ? radioStations : tracks;
+  if (!list.length) return;
+  const idx = list.findIndex(x => x.id === (currentTrack && currentTrack.id));
+  playTrack(list[(idx - 1 + list.length) % list.length]);
+}
+
+function seekTo(pct) {
+  const secs = (parseFloat(pct) / 100) * (duration || 1);
+  if ((currentTrack && currentTrack.stream_url || "").startsWith("muzo:")) send({ cmd: "seek", secs });
+  else activeAudio.currentTime = secs;
+}
+
+function updateMini() {
+  const mp = document.getElementById("miniPlayer");
+  if (!currentTrack || tab === "np") { mp.classList.add("hidden"); return; }
+  mp.classList.remove("hidden");
+  document.getElementById("miniTitle").textContent = currentTrack.title;
+  document.getElementById("miniSub").textContent = `${currentTrack.artist} · ${currentTrack.badge || "FLAC"}`;
+  document.getElementById("miniThumb").innerHTML = currentTrack.cover ? `<img src="${currentTrack.cover}" />` : "♫";
+  document.getElementById("miniPlayBtn").textContent = isPaused ? "▶" : "⏸";
+}
+
+function updateNpTime() {
+  const sc = document.getElementById("npSeek");
+  const t1 = document.getElementById("npT1");
+  const t2 = document.getElementById("npT2");
+  if (sc) sc.value = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
+  if (t1) t1.textContent = fmt(position);
+  if (t2) t2.textContent = "-" + fmt(Math.max(0, duration - position));
 }
 
 function setTab(t) {
-  deskTab = t;
-  ["home","radio","library","eq","lyrics","settings"].forEach(k => document.getElementById("nav-" + k).classList.toggle("active", k === t));
+  tab = t;
+  ["home","dj","np","radio","settings"].forEach(k => document.getElementById("tab-" + k).classList.toggle("lime", k === t));
   if (t === "radio" && !radioStations.length) send({ cmd: "fetch_radio", tag: "flac" });
-  renderAll();
+  updateMini();
+  render();
 }
 
-function setMobTab(t) {
-  mobTab = t;
-  ["home","np","radio","eq","settings"].forEach(k => document.getElementById("mob-" + k).classList.toggle("lime", k === t));
-  if (t === "radio" && !radioStations.length) send({ cmd: "fetch_radio", tag: "flac" });
-  renderAll();
+function loadSource(src) {
+  sourceFilter = src;
+  if (src === "muzo") send({ cmd: "muzo_home", api_key: sGet("muzo_key", DEFAULT_MUZO) });
+  else if (src === "jamendo") send({ cmd: "jamendo_home", client_id: sGet("jamendo_id", DEFAULT_JAMENDO) });
+  else if (src === "audius") send({ cmd: "fetch_home" });
+  render();
 }
 
-function renderEqHtml() {
-  const freqs = eq31Mode ? EQ_FREQS_31 : EQ_FREQS_10;
-  return `
-    <div class="section-head">
-      <h2>${eq31Mode ? "31-Band Graphic EQ" : "10-Band EQ"} · AutoEQ & Tube DSP</h2>
-      <div class="chip-row">
-        <button class="chip ${eq31Mode?'active':''}" onclick="eq31Mode=!eq31Mode;renderAll()">${eq31Mode ? "31-Band" : "10-Band"}</button>
-        <label class="chip" style="cursor:pointer;">Import AutoEQ<input type="file" accept=".txt" style="display:none" onchange="importAutoEq(this)" /></label>
-        ${Object.keys(PRESETS).map(p => `<button class="chip" onclick="applyPreset('${p}')">${p}</button>`).join("")}
+function doSearch(q) {
+  q = (q || "").trim();
+  if (!q) return;
+  if (sourceFilter === "jamendo") send({ cmd: "jamendo_search", query: q, client_id: sGet("jamendo_id", DEFAULT_JAMENDO) });
+  else send({ cmd: "muzo_search", query: q, api_key: sGet("muzo_key", DEFAULT_MUZO) });
+}
+
+function render() {
+  const v = document.getElementById("view");
+  if (tab === "np") {
+    const t = currentTrack || tracks[0] || { title: "Select a song", artist: "Aura Music", badge: "FLAC", cover: "" };
+    v.innerHTML = `
+      <div class="hdr">
+        <button class="icon-btn" onclick="setTab('home')">←</button>
+        <span style="font-size:14px; font-weight:600;">Now Playing</span>
+        <button class="chip" onclick="skin = skin==='circle'?'vinyl':'circle'; render()">${skin==='vinyl'?'Vinyl':'Circle'}</button>
       </div>
-    </div>
-    <div class="chip-row" style="margin-bottom:14px;">
-      <button class="chip ${spatialMode==='stereo'?'active':''}" onclick="spatialMode='stereo';send({cmd:'set_spatial',mode:'stereo'});renderAll()">Bit-Perfect Stereo</button>
-      <button class="chip ${spatialMode==='atmos'?'active':''}" onclick="spatialMode='atmos';send({cmd:'set_spatial',mode:'atmos'});renderAll()">Atmos Virtualizer</button>
-      <button class="chip ${spatialMode==='360'?'active':''}" onclick="spatialMode='360';send({cmd:'set_spatial',mode:'360'});renderAll()">360 RA</button>
-      <span style="font-size:12px; color:var(--muted); margin-left:8px;">Tube Warmth</span>
-      <input type="range" min="0" max="1" step="0.05" value="${tubeWarmth}" style="width:90px; accent-color:var(--lime);" oninput="tubeWarmth=parseFloat(this.value); send({cmd:'set_eq',enabled:eqEnabled,bands:eqBands,tube_warmth:tubeWarmth,limiter:true})" />
-    </div>
-    <div class="eq-grid ${eq31Mode?'b31':''}">
-      ${freqs.map((f, i) => {
-        const val = eq31Mode ? eqBands[i] : eqBands[Math.min(30, Math.floor(i * 3.1))];
-        return `
-        <div class="eq-col">
-          <span style="font-size:10px; color:var(--lime);">${val.toFixed(1)}</span>
-          <input type="range" class="eq-slider" min="-12" max="12" step="0.5" value="${val}" oninput="setEqBand(${i}, this.value); this.previousElementSibling.textContent=parseFloat(this.value).toFixed(1)" />
-          <span style="font-size:9.5px; color:var(--muted);">${f}</span>
-        </div>`;
-      }).join("")}
-    </div>`;
-}
-
-function renderDesktop() {
-  const canvas = document.getElementById("desktopCanvas");
-  if (deskTab === "eq") { canvas.innerHTML = renderEqHtml(); return; }
-  if (deskTab === "lyrics") {
-    canvas.innerHTML = `
-      <div class="section-head"><h2>Synced Lyrics (LRCLIB) & Song Credits</h2><span class="pill-tag">${currentTrack ? currentTrack.title : "No Track"}</span></div>
-      ${creditsInfo ? `<div class="track-row" style="margin-bottom:14px;"><div class="track-meta"><div class="card-title">${creditsInfo}</div></div></div>` : ""}
-      <div style="display:flex; flex-direction:column; gap:10px; font-size:18px; line-height:1.6;">
-        ${lyricsLines.map((l, idx) => `<div style="color:${idx===1?'#fff':'rgba(255,255,255,0.45)'}; font-weight:${idx===1?700:400};">${l}</div>`).join("")}
+      <div class="np-wrap">
+        <div class="np-art ${skin==='vinyl' && !isPaused ? 'spin' : ''}" style="${skin==='vinyl'?'border:14px solid #14141a; box-shadow:0 0 0 2px var(--lime);':''}">
+          ${t.cover ? `<img src="${t.cover}" />` : "♫"}
+        </div>
+        <div style="font-size:20px; font-weight:700;">${t.title}</div>
+        <div style="font-size:13px; color:var(--muted); margin-top:4px;">${t.artist} · <span style="color:var(--lime);">${t.badge || "FLAC"}</span></div>
+        <div class="lyrics-box">
+          <div class="lyrics-dim">${lyrics[0] || ""}</div>
+          <div class="lyrics-lit">${lyrics[1] || ""}</div>
+          <div class="lyrics-dim">${lyrics[2] || ""}</div>
+        </div>
+        <input type="range" class="scrubber" id="npSeek" min="0" max="100" value="${duration>0?(position/duration)*100:0}" onchange="seekTo(this.value)" />
+        <div class="time-row"><span id="npT1">${fmt(position)}</span><span id="npT2">-${fmt(Math.max(0, duration-position))}</span></div>
+        <div class="controls">
+          <button class="icon-btn" onclick="setTab('dj')">AI</button>
+          <button class="icon-btn" onclick="prevTrack()">⏮</button>
+          <button class="icon-btn lime" style="width:58px;height:58px;font-size:20px;" onclick="togglePlay()">${isPaused?"▶":"⏸"}</button>
+          <button class="icon-btn" onclick="nextTrack()">⏭</button>
+          <button class="icon-btn" onclick="setTab('settings')">EQ</button>
+        </div>
       </div>`;
     return;
   }
-  if (deskTab === "settings") {
-    canvas.innerHTML = `
-      <div class="section-head"><h2>Connected Sources & Custom Backend</h2></div>
-      <p style="font-size:13px; color:var(--muted); margin-bottom:16px;">Muzo Data Lossless API is active for 24-bit FLAC streaming. You can also use Apple/Audius/Archive or your own backend.</p>
-      <div class="field-box"><label>Muzo Data API Key (data.kouzu.in — 24-bit FLAC)</label><input placeholder="muzo_live_..." value="${getMuzoKey()}" onchange="storeSet('muzo_key',this.value)" /></div>
-      <div class="field-box"><label>Jamendo Client ID (Free CC Lossless FLAC)</label><input placeholder="7f64b0b1" value="${getJamendoId()}" onchange="storeSet('jamendo_id',this.value)" /></div>
-      <div class="field-box"><label>Audiometa.io API Key (BPM, Key & Play Counts)</label><input type="password" placeholder="Paste audiometa.io key..." value="${storeGet('audiometa_key')}" onchange="storeSet('audiometa_key',this.value)" /></div>
-      <div class="field-box"><label>Qobuz App ID</label><input placeholder="Your Qobuz app_id..." value="${storeGet('qobuz_app_id')}" onchange="storeSet('qobuz_app_id',this.value)" /></div>
-      <div class="field-box"><label>Qobuz user_auth_token</label><input type="password" placeholder="Your Qobuz user_auth_token..." value="${storeGet('qobuz_tok')}" onchange="storeSet('qobuz_tok',this.value)" /></div>
-      <div class="field-box"><label>Custom / Local REST Server URL (e.g. qobuz-rest-api http://localhost:8000)</label><input id="customSrvUrl" placeholder="http://localhost:8000" value="${storeGet('custom_srv_url')}" onchange="storeSet('custom_srv_url',this.value)" /></div>
-      <div class="field-box"><label>Bearer Token (optional)</label><input id="customSrvTok" type="password" placeholder="Bearer token..." value="${storeGet('custom_srv_tok')}" onchange="storeSet('custom_srv_tok',this.value)" /></div>
-      <div class="chip-row">
-        <button class="chip active" onclick="const u=document.getElementById('customSrvUrl').value.replace(/\\/$/,''); const t=document.getElementById('customSrvTok').value; if(u) send({cmd:'custom_get', url:u+'/api/home', token:t, cb:'__onCustomHome'})">Connect & Load /api/home</button>
-        <button class="chip" onclick="send({cmd:'pick_folder'})">Open Local FLAC Folder</button>
+
+  if (tab === "dj") {
+    v.innerHTML = `
+      <div class="hdr"><div class="hdr-title">AI Song Prompt</div></div>
+      <div class="orb">PULSE AI</div>
+      <div style="text-align:center; font-size:20px; font-weight:700; margin-bottom:14px;">What vibe are you looking for?</div>
+      <div class="chips" style="flex-wrap:wrap; justify-content:center;">
+        ${["Lo-Fi vibes","Silky R&B","Late night chill","Bollywood Acoustic","Workout Energy","Dreamy Synth"].map(m =>
+          `<button class="chip" onclick="doSearch('${m}')">${m}</button>`
+        ).join("")}
+      </div>
+      <div class="search-box" style="margin-top:12px;">
+        <input id="djInput" placeholder="Describe mood, artist, or genre..." onkeydown="if(event.key==='Enter') doSearch(this.value)" />
+        <button class="icon-btn lime" onclick="doSearch(document.getElementById('djInput').value)">↑</button>
       </div>`;
     return;
   }
-  if (deskTab === "radio") {
-    canvas.innerHTML = `
-      <div class="section-head"><h2>Live Genre & Lossless FLAC Radio</h2></div>
-      <div class="chip-row" style="margin-bottom:14px;">
-        ${["flac","lofi","jazz","electronic","rock","ambient","hiphop","classical"].map(g => `<button class="chip" onclick="send({cmd:'fetch_radio',tag:'${g}'})">${g==='flac'?'FLAC LOSSLESS':g.toUpperCase()}</button>`).join("")}
+
+  if (tab === "radio") {
+    v.innerHTML = `
+      <div class="hdr"><div class="hdr-title">Live Radio</div></div>
+      <div class="chips">
+        ${["flac","lofi","jazz","electronic","rock","ambient"].map(g =>
+          `<button class="chip" onclick="send({cmd:'fetch_radio',tag:'${g}'})">${g==='flac'?'FLAC LOSSLESS':g.toUpperCase()}</button>`
+        ).join("")}
       </div>
-      <div class="continue-list">
+      <div class="track-list">
         ${radioStations.map((s, i) => `
           <div class="track-row" onclick="playTrack(radioStations[${i}])">
-            <div class="track-thumb">${s.cover ? `<img src="${s.cover}" onerror="this.remove()" />` : "FM"}</div>
-            <div class="track-meta"><div class="card-title">${s.title}</div><div class="card-sub">${s.artist} · ${s.quality_label}</div></div>
-            <span class="pill-tag" style="color:var(--lime);">${s.badge}</span>
-          </div>`).join("") || `<p style="color:var(--muted);">Loading live stations...</p>`}
+            <div class="thumb">${s.cover ? `<img src="${s.cover}" onerror="this.remove()" />` : "FM"}</div>
+            <div class="meta"><div class="t-name">${s.title}</div><div class="t-sub">${s.quality_label}</div></div>
+            <span class="badge">${s.badge}</span>
+          </div>`).join("") || `<p style="color:var(--muted);">Loading live radio...</p>`}
       </div>`;
     return;
   }
 
-  const tracks = getActiveList();
-  canvas.innerHTML = `
-    <div>
-      <div class="section-head">
-        <h2>${deskTab === "library" ? "Liked & Local Hi-Res Tracks" : activeListTitle}</h2>
-        <div class="chip-row">
-          <button class="chip ${djActive?'active':''}" onclick="triggerAiDj()">AI DJ Pulse</button>
-          <button class="chip" onclick="send({cmd:'jamendo_home', client_id:getJamendoId()})">Jamendo FLAC</button>
-          <button class="chip" onclick="send({cmd:'fetch_archive', query:''})">Archive 24-bit FLAC</button>
-          <button class="chip" onclick="send({cmd:'pick_folder'})">Local Folder</button>
-          <button class="chip" onclick="loadHome()">Muzo Home</button>
-        </div>
+  if (tab === "settings") {
+    v.innerHTML = `
+      <div class="hdr"><div class="hdr-title">EQ & APIs</div></div>
+      <div class="sec-title"><span>5-Band Android Equalizer</span></div>
+      <div class="eq-row">
+        ${["60","230","910","3.6k","14k"].map((f, i) => `
+          <div class="eq-col">
+            <span style="font-size:10px;color:var(--lime);">${eqBands[i]}</span>
+            <input type="range" class="eq-slider" min="-12" max="12" step="1" value="${eqBands[i]}"
+              oninput="eqBands[${i}]=parseInt(this.value); this.previousElementSibling.textContent=this.value; send({cmd:'set_eq', bands:eqBands})" />
+            <span style="font-size:10px;color:var(--muted);">${f}</span>
+          </div>`).join("")}
       </div>
-      ${djNote ? `<div class="track-row" style="margin-bottom:14px; border-color:var(--lime);"><div class="track-thumb" style="background:var(--lime);color:#0B0B0F;">AI</div><div class="track-meta"><div class="card-title">${djNote}</div></div></div>` : ""}
-      <div class="cards-row">
-        ${(tracks.length ? tracks.slice(0, 12) : []).map((t, i) => `
-          <div class="album-card ${currentTrack && currentTrack.id===t.id ? 'playing' : ''}" onclick="playTrack(getActiveList()[${i}])">
-            <div class="art-box">
-              ${t.cover ? `<img src="${t.cover}" />` : ""}
-              <span class="q-badge">${t.badge || "HI-RES"}</span>
-              <span class="play-hover">▶</span>
-            </div>
-            <div class="card-title">${t.title}</div>
-            <div class="card-sub">${t.artist}</div>
+      <div class="field"><label>Muzo Data API Key (Lossless FLAC)</label><input value="${sGet('muzo_key', DEFAULT_MUZO)}" onchange="sSet('muzo_key',this.value)" /></div>
+      <div class="field"><label>Jamendo Client ID (Free CC FLAC)</label><input value="${sGet('jamendo_id', DEFAULT_JAMENDO)}" onchange="sSet('jamendo_id',this.value)" /></div>
+      <button class="chip active" onclick="loadSource('muzo'); setTab('home')">Save & Reload</button>`;
+    return;
+  }
+
+  v.innerHTML = `
+    <div class="hdr">
+      <div class="hdr-title">Aura Music</div>
+      <button class="icon-btn" onclick="loadSource(sourceFilter)">↻</button>
+    </div>
+    <div class="search-box">
+      <input id="mobSearch" placeholder="Search Muzo FLAC, Jamendo, artists..." onkeydown="if(event.key==='Enter') doSearch(this.value)" />
+      <button class="icon-btn lime" style="width:30px;height:30px;" onclick="doSearch(document.getElementById('mobSearch').value)">→</button>
+    </div>
+    <div class="chips">
+      <button class="chip ${sourceFilter==='muzo'?'active':''}" onclick="loadSource('muzo')">Muzo FLAC</button>
+      <button class="chip ${sourceFilter==='jamendo'?'active':''}" onclick="loadSource('jamendo')">Jamendo FLAC</button>
+      <button class="chip ${sourceFilter==='audius'?'active':''}" onclick="loadSource('audius')">Charts & Audius</button>
+    </div>
+    <div class="feat-grid">
+      <div class="feat-card feat-crimson" onclick="loadSource('muzo')">
+        <div class="feat-title">Global Hits</div>
+        <div class="feat-sub">Muzo Lossless FLAC</div>
+      </div>
+      <div class="feat-card feat-lavender" onclick="setTab('dj')">
+        <div class="feat-title">AI DJ Pulse</div>
+        <div class="feat-sub">Mood & Vibe Sets</div>
+      </div>
+    </div>
+    <div class="sec-title"><span>Top Tracks</span><span style="font-size:12px;color:var(--muted);">${tracks.length} songs</span></div>
+    <div class="track-list">
+      ${tracks.slice(0, 25).map((t, i) => `
+        <div class="track-row ${currentTrack && currentTrack.id===t.id ? 'playing' : ''}" onclick="playTrack(tracks[${i}])">
+          <div class="thumb">${t.cover ? `<img src="${t.cover}" />` : "♫"}</div>
+          <div class="meta">
+            <div class="t-name">${t.title}</div>
+            <div class="t-sub">${t.artist}</div>
           </div>
-        `).join("") || `<p style="color:var(--muted);">Loading lossless catalog...</p>`}
-      </div>
-    </div>
-
-    ${(albums.length || playlists.length) ? `
-      <div>
-        <div class="section-head"><h2>Albums & Playlists</h2></div>
-        <div class="cards-row">
-          ${albums.slice(0, 6).map((a, i) => `
-            <div class="album-card" onclick="openCollection('album', albums[${i}].id, albums[${i}].title)">
-              <div class="art-box">${a.cover ? `<img src="${a.cover}" />` : ""}<span class="q-badge">ALBUM</span></div>
-              <div class="card-title">${a.title}</div>
-              <div class="card-sub">${a.creator}</div>
-            </div>
-          `).join("")}
-          ${playlists.slice(0, 6).map((p, i) => `
-            <div class="album-card" onclick="openCollection('playlist', playlists[${i}].id, playlists[${i}].title)">
-              <div class="art-box">${p.cover ? `<img src="${p.cover}" />` : ""}<span class="q-badge">PLAYLIST</span></div>
-              <div class="card-title">${p.title}</div>
-              <div class="card-sub">${p.creator}</div>
-            </div>
-          `).join("")}
-        </div>
-      </div>
-    ` : ""}
-
-    <div class="split-bottom">
-      <div>
-        <div class="section-head"><h2>Following Artists</h2></div>
-        <div class="artists-row">
-          ${artists.map((a, i) => `
-            <div class="artist-item" onclick="document.getElementById('searchInput').value=artists[${i}].name; runOnlineSearch()">
-              <div class="artist-avatar">${a.picture ? `<img src="${a.picture}" />` : a.name[0]}</div>
-              <div class="card-title" style="font-size:12px;">${a.name}</div>
-            </div>
-          `).join("")}
-        </div>
-      </div>
-
-      <div>
-        <div class="section-head"><h2>Continue Playing</h2></div>
-        <div class="continue-list">
-          ${tracks.slice(0, 4).map((t, i) => `
-            <div class="track-row ${currentTrack && currentTrack.id===t.id ? 'playing' : ''}" onclick="playTrack(getActiveList()[${i}])">
-              <div class="track-thumb">${t.cover ? `<img src="${t.cover}" />` : "♫"}</div>
-              <div class="track-meta"><div class="card-title">${t.title}</div><div class="card-sub">${t.artist}</div></div>
-              <span class="pill-tag">${t.badge || "PLAY"}</span>
-              <button class="icon-btn" onclick="toggleLike(getActiveList()[${i}].id, event)">${likedIds.has(t.id)?"♥":"♡"}</button>
-            </div>
-          `).join("")}
-        </div>
-      </div>
+          <span class="badge">${t.badge || "FLAC"}</span>
+        </div>`).join("") || `<p style="color:var(--muted);">Loading catalog...</p>`}
     </div>`;
 }
-
-function renderMobile() {
-  const el = document.getElementById("mobileContent");
-  const tracks = getActiveList();
-  if (mobTab === "np") {
-    const t = currentTrack || tracks[0] || { title:"Select a track", artist:"Aura Music", quality_label:"Online", cover:"", id:"" };
-    const artHtml = playerSkin === "cassette"
-      ? `<div class="retro-deck"><div style="font-size:11px;color:var(--lime);font-weight:700;">1980s CASSETTE</div><div class="cassette-reels"><div class="reel ${isPaused?'':'spin-art'}"></div><div class="reel ${isPaused?'':'spin-art'}"></div></div><div style="font-size:11px;color:var(--muted);text-align:center;">${t.title}</div></div>`
-      : playerSkin === "turntable"
-      ? `<div class="np-circle ${isPaused?'':'spin-art'}" style="border:14px solid #121216; box-shadow:0 0 0 2px var(--lime);">${t.cover ? `<img src="${t.cover}" />` : "♫"}</div>`
-      : `<div class="np-circle">${t.cover ? `<img src="${t.cover}" />` : "♫"}</div>`;
-    el.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <button class="icon-btn" onclick="setMobTab('home')">←</button>
-        <button class="chip" onclick="const s=['circle','turntable','cassette']; playerSkin=s[(s.indexOf(playerSkin)+1)%s.length]; renderMobile()" style="padding:4px 10px; font-size:11px;">Skin: ${playerSkin}</button>
-        <button class="icon-btn" onclick="toggleLike('${t.id}', event)">${likedIds.has(t.id)?"♥":"♡"}</button>
-      </div>
-      ${artHtml}
-      <div style="text-align:center;">
-        <div style="font-size:20px; font-weight:700;">${t.title}</div>
-        <div style="font-size:13px; color:var(--muted); margin-top:4px;">${t.artist} · <span style="color:var(--lime);">${t.quality_label}</span></div>
-      </div>
-      <div class="lyrics-preview">
-        <div class="dim">${lyricsLines[0] || ""}</div>
-        <div class="lit">${lyricsLines[1] || ""}</div>
-        <div class="dim">${lyricsLines[2] || ""}</div>
-      </div>
-      <input type="range" class="scrubber" min="0" max="100" value="${duration>0?(position/duration)*100:0}" onchange="seekTo(this.value)" />
-      <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin:6px 0 16px;">
-        <span>${fmtTime(position)}</span><span>-${fmtTime(Math.max(0, duration-position))}</span>
-      </div>
-      <div style="display:flex; justify-content:space-around; align-items:center;">
-        <button class="icon-btn" onclick="cycleSpatial()">${spatialMode}</button>
-        <button class="icon-btn" onclick="prevTrack()">⏮</button>
-        <button class="icon-btn lime" style="width:56px; height:56px;" onclick="togglePlay()">${isPaused?"▶":"⏸"}</button>
-        <button class="icon-btn" onclick="nextTrack()">⏭</button>
-        <button class="icon-btn" onclick="setMobTab('eq')">EQ</button>
-      </div>`;
-    return;
-  }
-  if (mobTab === "eq") { el.innerHTML = `<h2 style="font-size:18px; margin-bottom:12px;">EQ & Spatial</h2>` + renderEqHtml(); return; }
-  if (mobTab === "settings") {
-    el.innerHTML = `
-      <h2 style="font-size:18px; margin-bottom:12px;">Connected APIs</h2>
-      <div class="field-box"><label>Muzo Data API Key</label><input value="${getMuzoKey()}" onchange="storeSet('muzo_key',this.value)" /></div>
-      <div class="field-box"><label>Jamendo Client ID</label><input value="${getJamendoId()}" onchange="storeSet('jamendo_id',this.value)" /></div>
-      <div class="field-box"><label>Qobuz App ID</label><input value="${storeGet('qobuz_app_id')}" onchange="storeSet('qobuz_app_id',this.value)" /></div>
-      <button class="chip active" onclick="loadHome(); setMobTab('home')">Reload Catalog</button>`;
-    return;
-  }
-  if (mobTab === "radio") {
-    el.innerHTML = `
-      <h2 style="font-size:20px; margin-bottom:12px;">Live Radio</h2>
-      <div class="chip-row" style="margin-bottom:12px;">${["flac","lofi","jazz","electronic","rock"].map(g=>`<button class="chip" onclick="send({cmd:'fetch_radio',tag:'${g}'})">${g.toUpperCase()}</button>`).join("")}</div>
-      <div class="continue-list">
-        ${radioStations.map((s,i)=>`<div class="track-row" onclick="playTrack(radioStations[${i}]); setMobTab('np')"><div class="track-thumb">FM</div><div class="track-meta"><div class="card-title">${s.title}</div><div class="card-sub">${s.quality_label}</div></div></div>`).join("")}
-      </div>`;
-    return;
-  }
-  el.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <div style="font-size:21px; font-weight:700;">Hi, Listener</div>
-      <button class="chip" onclick="loadHome()">Muzo</button>
-    </div>
-    <div class="chip-row" style="margin-bottom:12px;">
-      <button class="chip active" onclick="loadHome()">Muzo FLAC</button>
-      <button class="chip" onclick="send({cmd:'jamendo_home', client_id:getJamendoId()})">Jamendo FLAC</button>
-      <button class="chip" onclick="send({cmd:'fetch_archive', query:''})">Archive FLAC</button>
-    </div>
-    <div class="lavender-card">
-      <h3>Discover weekly</h3>
-      <p>Automatic charts, Audius full tracks, Apple previews & FLAC radio.</p>
-      <button class="icon-btn" style="background:#161024; color:#fff;" onclick="playTrack(onlineTracks[0]); setMobTab('np')">▶</button>
-    </div>
-    <div style="font-size:15px; font-weight:600; margin-bottom:10px;">Top daily tracks</div>
-    <div class="continue-list">
-      ${tracks.slice(0, 16).map((t, i) => `
-        <div class="track-row" onclick="playTrack(getActiveList()[${i}]); setMobTab('np')">
-          <div class="track-thumb">${t.cover ? `<img src="${t.cover}" />` : "♫"}</div>
-          <div class="track-meta"><div class="card-title">${t.title}</div><div class="card-sub">${t.artist} · ${t.badge}</div></div>
-        </div>
-      `).join("")}
-    </div>`;
-}
-
-function renderAll() { if (shell === "desktop") renderDesktop(); else renderMobile(); }
 
 window.addEventListener("DOMContentLoaded", () => {
-  document.getElementById("btnHomeRefresh").addEventListener("click", () => { setTab("home"); loadHome(); });
-  document.getElementById("btnSearch").addEventListener("click", runOnlineSearch);
-  document.getElementById("searchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") runOnlineSearch(); });
-  document.getElementById("btnWin").addEventListener("click", () => setShell("desktop"));
-  document.getElementById("btnMob").addEventListener("click", () => setShell("mobile"));
-  ["home","radio","library","eq","lyrics","settings"].forEach(k => {
-    document.getElementById("nav-" + k).addEventListener("click", () => setTab(k));
+  ["home","dj","np","radio","settings"].forEach(k => {
+    document.getElementById("tab-" + k).addEventListener("click", () => setTab(k));
   });
-  ["home","np","radio","eq","settings"].forEach(k => {
-    document.getElementById("mob-" + k).addEventListener("click", () => setMobTab(k));
-  });
-  document.getElementById("btnPrev").addEventListener("click", prevTrack);
-  document.getElementById("deskPlayBtn").addEventListener("click", togglePlay);
-  document.getElementById("btnNext").addEventListener("click", nextTrack);
-  document.getElementById("deskSeek").addEventListener("change", (e) => seekTo(e.target.value));
-  document.getElementById("spatialBtn").addEventListener("click", cycleSpatial);
-  document.getElementById("volSlider").addEventListener("input", (e) => {
-    const v = parseFloat(e.target.value); audioCors.volume = v; audioPlain.volume = v; send({ cmd: "set_volume", vol: v });
-  });
+  document.getElementById("miniMeta").addEventListener("click", () => setTab("np"));
+  document.getElementById("miniThumb").addEventListener("click", () => setTab("np"));
+  document.getElementById("miniPlayBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePlay(); });
 
-  renderAll();
-  loadHome();
+  render();
+  send({ cmd: "muzo_home", api_key: sGet("muzo_key", DEFAULT_MUZO) });
 });
 </script>
 </body>
