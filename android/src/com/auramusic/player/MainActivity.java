@@ -15,14 +15,17 @@ import android.webkit.WebViewClient;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -36,6 +39,8 @@ public class MainActivity extends Activity {
     private final AtomicInteger playGen = new AtomicInteger(0);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
+    private volatile int proxyPort = 0;
+    private final ConcurrentHashMap<String, String> cdnCache = new ConcurrentHashMap<>();
 
     private final Runnable ticker = new Runnable() {
         @Override
@@ -75,8 +80,83 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new AuraBridge(), "AuraBridge");
         webView.setWebViewClient(new WebViewClient());
         setContentView(webView);
+        startLocalProxy();
         webView.loadUrl("file:///android_asset/index.html");
         handler.postDelayed(ticker, 500);
+    }
+
+    private void startLocalProxy() {
+        executor.execute(() -> {
+            try (ServerSocket server = new ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))) {
+                proxyPort = server.getLocalPort();
+                while (!isDestroyed()) {
+                    final Socket client = server.accept();
+                    executor.execute(() -> handleProxySocket(client));
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void handleProxySocket(Socket client) {
+        try (Socket s = client) {
+            BufferedReader br = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII));
+            String reqLine = br.readLine();
+            if (reqLine == null) return;
+            String rangeHdr = null;
+            String line;
+            while ((line = br.readLine()) != null && !line.isEmpty()) {
+                if (line.toLowerCase().startsWith("range:")) rangeHdr = line.substring(6).trim();
+            }
+            String[] parts = reqLine.split(" ");
+            if (parts.length < 2 || !parts[1].startsWith("/muzo/")) return;
+            String rest = parts[1].substring(6);
+            String vid = rest;
+            String key = "";
+            int qIdx = rest.indexOf("?k=");
+            if (qIdx >= 0) { vid = rest.substring(0, qIdx); key = rest.substring(qIdx + 3); }
+
+            String cdnUrl = cdnCache.get(vid);
+            if (cdnUrl == null) {
+                String raw = httpGet("https://data.kouzu.in/api/v1/stream/lossless?id=" + enc(vid), null, key);
+                if (raw != null) {
+                    JSONObject r = new JSONObject(raw);
+                    if (r.optBoolean("available", false)) cdnUrl = r.optString("url", null);
+                }
+                if (cdnUrl == null) {
+                    String raw2 = httpGet("https://data.kouzu.in/api/v1/stream?id=" + enc(vid), null, key);
+                    if (raw2 != null) {
+                        JSONObject r2 = new JSONObject(raw2);
+                        cdnUrl = r2.optString("losslessUrl", r2.optString("m4aUrl", null));
+                    }
+                }
+                if (cdnUrl != null) cdnCache.put(vid, cdnUrl);
+            }
+            OutputStream out = s.getOutputStream();
+            if (cdnUrl == null) {
+                out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                return;
+            }
+            HttpURLConnection conn = (HttpURLConnection) new URL(cdnUrl).openConnection();
+            conn.setRequestProperty("User-Agent", "AuraMusic-Android/1.0");
+            conn.setRequestProperty("Authorization", "Bearer " + key);
+            if (rangeHdr != null) conn.setRequestProperty("Range", rangeHdr);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(20000);
+            int code = conn.getResponseCode();
+            String statusText = (code == 206) ? "206 Partial Content" : "200 OK";
+            String ct = conn.getContentType() != null ? conn.getContentType() : "audio/flac";
+            StringBuilder hdr = new StringBuilder();
+            hdr.append("HTTP/1.1 ").append(statusText).append("\r\nContent-Type: ").append(ct).append("\r\nAccept-Ranges: bytes\r\n");
+            if (conn.getHeaderField("Content-Length") != null) hdr.append("Content-Length: ").append(conn.getHeaderField("Content-Length")).append("\r\n");
+            if (conn.getHeaderField("Content-Range") != null) hdr.append("Content-Range: ").append(conn.getHeaderField("Content-Range")).append("\r\n");
+            hdr.append("Connection: close\r\n\r\n");
+            out.write(hdr.toString().getBytes(StandardCharsets.US_ASCII));
+            try (InputStream is = conn.getInputStream()) {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = is.read(buf)) != -1) out.write(buf, 0, n);
+            }
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -133,35 +213,83 @@ public class MainActivity extends Activity {
         catch (Exception e) { return s; }
     }
 
-    private JSONArray parseMuzoSections(String raw) {
+    private JSONObject parseMuzoBundle(String raw) {
+        JSONObject bundle = new JSONObject();
+        JSONArray tracks = new JSONArray();
+        JSONArray albums = new JSONArray();
+        JSONArray playlists = new JSONArray();
+        try {
+            if (raw != null) {
+                JSONArray sections = new JSONObject(raw).optJSONArray("sections");
+                if (sections != null) {
+                    for (int s = 0; s < sections.length(); s++) {
+                        JSONArray items = sections.getJSONObject(s).optJSONArray("items");
+                        if (items == null) continue;
+                        for (int i = 0; i < items.length(); i++) {
+                            JSONObject it = items.getJSONObject(i);
+                            String typ = it.optString("type", "song");
+                            String id = it.optString("id", it.optString("videoId", ""));
+                            if (id.isEmpty()) continue;
+                            JSONArray arts = it.optJSONArray("artists");
+                            String artist = (arts != null && arts.length() > 0) ? arts.getJSONObject(0).optString("name", "Muzo") : it.optString("subtitle", "Muzo");
+                            JSONArray thumbs = it.optJSONArray("thumbnails");
+                            String cover = (thumbs != null && thumbs.length() > 0) ? thumbs.getJSONObject(thumbs.length() - 1).optString("url", "") : "";
+                            if ("song".equals(typ) || "video".equals(typ)) {
+                                JSONObject o = new JSONObject();
+                                o.put("id", "muzo:" + id);
+                                o.put("title", it.optString("title", "Track"));
+                                o.put("artist", artist);
+                                o.put("cover", cover);
+                                o.put("duration_secs", it.optDouble("durationSeconds", 200));
+                                o.put("stream_url", "muzo:" + id);
+                                o.put("badge", "FLAC");
+                                tracks.put(o);
+                            } else if ("album".equals(typ) || "playlist".equals(typ)) {
+                                JSONObject col = new JSONObject();
+                                col.put("id", id);
+                                col.put("title", it.optString("title", typ));
+                                col.put("creator", artist);
+                                col.put("cover", cover);
+                                if ("album".equals(typ)) albums.put(col); else playlists.put(col);
+                            }
+                        }
+                    }
+                }
+            }
+            bundle.put("tracks", tracks);
+            bundle.put("albums", albums);
+            bundle.put("playlists", playlists);
+        } catch (Exception ignored) {}
+        return bundle;
+    }
+
+    private JSONArray parseMuzoCollection(String raw) {
         JSONArray out = new JSONArray();
         if (raw == null) return out;
         try {
-            JSONArray sections = new JSONObject(raw).optJSONArray("sections");
-            if (sections == null) return out;
-            for (int s = 0; s < sections.length(); s++) {
-                JSONArray items = sections.getJSONObject(s).optJSONArray("items");
-                if (items == null) continue;
-                for (int i = 0; i < items.length(); i++) {
-                    JSONObject it = items.getJSONObject(i);
-                    String typ = it.optString("type", "song");
-                    if (!"song".equals(typ) && !"video".equals(typ)) continue;
-                    String id = it.optString("id", it.optString("videoId", ""));
-                    if (id.isEmpty()) continue;
-                    JSONObject o = new JSONObject();
-                    o.put("id", "muzo:" + id);
-                    o.put("title", it.optString("title", "Track"));
-                    JSONArray arts = it.optJSONArray("artists");
-                    String artist = (arts != null && arts.length() > 0) ? arts.getJSONObject(0).optString("name", "Muzo") : it.optString("subtitle", "Muzo");
-                    o.put("artist", artist);
-                    JSONArray thumbs = it.optJSONArray("thumbnails");
-                    String cover = (thumbs != null && thumbs.length() > 0) ? thumbs.getJSONObject(thumbs.length() - 1).optString("url", "") : "";
-                    o.put("cover", cover);
-                    o.put("duration_secs", it.optDouble("durationSeconds", 200));
-                    o.put("stream_url", "muzo:" + id);
-                    o.put("badge", "FLAC");
-                    out.put(o);
-                }
+            JSONObject root = new JSONObject(raw);
+            JSONArray thumbs = root.optJSONArray("thumbnails");
+            String albumCover = (thumbs != null && thumbs.length() > 0) ? thumbs.getJSONObject(thumbs.length() - 1).optString("url", "") : "";
+            JSONArray arr = root.optJSONArray("tracks");
+            if (arr == null) arr = root.optJSONArray("items");
+            if (arr == null) return out;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject it = arr.getJSONObject(i);
+                String id = it.optString("videoId", it.optString("id", ""));
+                if (id.isEmpty()) continue;
+                JSONArray arts = it.optJSONArray("artists");
+                String artist = (arts != null && arts.length() > 0) ? arts.getJSONObject(0).optString("name", "Muzo") : "Muzo";
+                JSONArray t2 = it.optJSONArray("thumbnails");
+                String cover = (t2 != null && t2.length() > 0) ? t2.getJSONObject(t2.length() - 1).optString("url", albumCover) : albumCover;
+                JSONObject o = new JSONObject();
+                o.put("id", "muzo:" + id);
+                o.put("title", it.optString("title", "Track"));
+                o.put("artist", artist);
+                o.put("cover", cover);
+                o.put("duration_secs", it.optDouble("durationSeconds", 200));
+                o.put("stream_url", "muzo:" + id);
+                o.put("badge", "FLAC");
+                out.put(o);
             }
         } catch (Exception ignored) {}
         return out;
@@ -226,24 +354,29 @@ public class MainActivity extends Activity {
                     String cmd = obj.optString("cmd", "");
 
                     if ("muzo_home".equals(cmd)) {
-                        String cached = prefs.getString("muzo_home", null);
+                        String cached = prefs.getString("muzo_home_v2", null);
                         if (cached != null) {
                             eval("window.__onHomeLoaded && window.__onHomeLoaded(" + cached + ");");
                         }
                         String key = obj.optString("api_key", "");
-                        JSONArray tracks = parseMuzoSections(httpGet("https://data.kouzu.in/api/v1/ytm/home", null, key));
-                        if (tracks.length() > 0) {
-                            JSONObject bundle = new JSONObject();
-                            bundle.put("tracks", tracks);
+                        JSONObject bundle = parseMuzoBundle(httpGet("https://data.kouzu.in/api/v1/ytm/home", null, key));
+                        if (bundle.optJSONArray("tracks") != null && bundle.optJSONArray("tracks").length() > 0) {
                             String out = bundle.toString();
-                            prefs.edit().putString("muzo_home", out).apply();
+                            prefs.edit().putString("muzo_home_v2", out).apply();
                             eval("window.__onHomeLoaded && window.__onHomeLoaded(" + out + ");");
                         }
                     } else if ("muzo_search".equals(cmd)) {
                         String key = obj.optString("api_key", "");
                         String q = enc(obj.optString("query", ""));
-                        JSONArray tracks = parseMuzoSections(httpGet("https://data.kouzu.in/api/v1/ytm/search?q=" + q, null, key));
-                        eval("window.__onSearchLoaded && window.__onSearchLoaded(" + tracks.toString() + ");");
+                        JSONObject bundle = parseMuzoBundle(httpGet("https://data.kouzu.in/api/v1/ytm/search?q=" + q, null, key));
+                        eval("window.__onSearchBundle && window.__onSearchBundle(" + bundle.toString() + ");");
+                    } else if ("muzo_collection".equals(cmd)) {
+                        String key = obj.optString("api_key", "");
+                        String kind = obj.optString("kind", "playlist");
+                        String id = enc(obj.optString("id", ""));
+                        String ep = "album".equals(kind) ? "/api/v1/ytm/album?id=" : "/api/v1/ytm/playlist?id=";
+                        JSONArray tracks = parseMuzoCollection(httpGet("https://data.kouzu.in" + ep + id, null, key));
+                        eval("window.__onPlaylistLoaded && window.__onPlaylistLoaded(" + tracks.toString() + ");");
                     } else if ("jamendo_home".equals(cmd)) {
                         String cid = enc(obj.optString("client_id", "7f64b0b1"));
                         JSONArray tracks = parseJamendo(httpGet("https://api.jamendo.com/v3.0/tracks/?client_id=" + cid + "&format=json&limit=20&order=popularity_total&audioformat=flac", null, null));
@@ -294,57 +427,26 @@ public class MainActivity extends Activity {
                         final int myGen = playGen.incrementAndGet();
                         final String key = obj.optString("api_key", "");
                         final String vid = enc(obj.optString("video_id", ""));
-                        String raw = httpGet("https://data.kouzu.in/api/v1/stream/lossless?id=" + vid, null, key);
-                        String streamUrl = null;
-                        if (raw != null) {
-                            JSONObject r = new JSONObject(raw);
-                            if (r.optBoolean("available", false)) streamUrl = r.optString("url", null);
-                        }
-                        if (streamUrl == null) {
-                            String raw2 = httpGet("https://data.kouzu.in/api/v1/stream?id=" + vid, null, key);
-                            if (raw2 != null) {
-                                JSONObject r2 = new JSONObject(raw2);
-                                streamUrl = r2.optString("losslessUrl", r2.optString("m4aUrl", null));
-                            }
-                        }
-                        if (streamUrl == null || playGen.get() != myGen) {
-                            eval("window.__onError && window.__onError('Stream unavailable for this track');");
-                            return;
-                        }
-                        File outFile = new File(getCacheDir(), "current_muzo.flac");
-                        HttpURLConnection conn = (HttpURLConnection) new URL(streamUrl).openConnection();
-                        conn.setRequestProperty("User-Agent", "AuraMusic-Android/1.0");
-                        conn.setRequestProperty("Authorization", "Bearer " + key);
-                        conn.setConnectTimeout(10000);
-                        conn.setReadTimeout(20000);
-                        if (conn.getResponseCode() >= 400) {
-                            eval("window.__onError && window.__onError('CDN error: " + conn.getResponseCode() + "');");
-                            return;
-                        }
-                        try (InputStream is = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(outFile)) {
-                            byte[] buf = new byte[32768];
-                            int n;
-                            while ((n = is.read(buf)) != -1) {
-                                if (playGen.get() != myGen) return;
-                                fos.write(buf, 0, n);
-                            }
-                        }
-                        if (playGen.get() != myGen) return;
-                        final String path = outFile.getAbsolutePath();
+                        // Wait briefly if proxyPort is still binding
+                        for (int w = 0; w < 10 && proxyPort == 0; w++) Thread.sleep(30);
+                        if (playGen.get() != myGen || proxyPort == 0) return;
+                        final String localStream = "http://127.0.0.1:" + proxyPort + "/muzo/" + vid + "?k=" + enc(key);
                         runOnUiThread(() -> {
                             try {
                                 releasePlayer();
                                 mediaPlayer = new MediaPlayer();
-                                mediaPlayer.setDataSource(path);
+                                mediaPlayer.setDataSource(localStream);
+                                mediaPlayer.setOnPreparedListener(mp -> {
+                                    applyEqToPlayer();
+                                    mp.start();
+                                });
                                 mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                                    eval("window.__onError && window.__onError('Playback error " + what + "');");
+                                    eval("window.__onError && window.__onError('Stream error (" + what + ")');");
                                     return true;
                                 });
-                                mediaPlayer.prepare();
-                                applyEqToPlayer();
-                                mediaPlayer.start();
+                                mediaPlayer.prepareAsync();
                             } catch (Exception e) {
-                                eval("window.__onError && window.__onError('Audio error');");
+                                eval("window.__onError && window.__onError('Playback failed');");
                             }
                         });
                     } else if ("pause".equals(cmd)) {

@@ -597,7 +597,15 @@ window.__onSearchLoaded = (tracks) => {
   renderAll();
 };
 
-window.__onPlaylistLoaded = (tracks) => { onlineTracks = tracks || []; deskTab = "home"; renderAll(); };
+window.__onPlaylistLoaded = (tracks) => {
+  onlineTracks = tracks || [];
+  albums = [];
+  playlists = [];
+  deskTab = "home";
+  const c = document.getElementById("desktopCanvas");
+  if (c) c.scrollTop = 0;
+  renderAll();
+};
 window.__onRadioLoaded = (stations) => { radioStations = stations || []; renderAll(); };
 window.__onLibraryLoaded = (tracks) => { localTracks = tracks || []; renderAll(); };
 window.__onLyricsLoaded = (data) => {
@@ -659,6 +667,7 @@ window.__onCustomHome = (data) => {
 
 const DEFAULT_MUZO_KEY = "muzo_live_d15c120af3fd0af12a8683ea71952352137900586396857e";
 const DEFAULT_JAMENDO_ID = "7f64b0b1";
+const PROXY_PORT = /*__PROXY_PORT__*/0;
 function getMuzoKey() { return storeGet("muzo_key") || DEFAULT_MUZO_KEY; }
 function getJamendoId() { return storeGet("jamendo_id") || DEFAULT_JAMENDO_ID; }
 
@@ -688,17 +697,24 @@ function playTrack(t) {
   if (!t) return;
   currentTrack = t; isPaused = false;
   if (t.stream_url && t.stream_url.startsWith("muzo:")) {
-    streamGen++; stopWeb();
-    t.path = t.stream_url;
-    document.getElementById("deskTitle").textContent = "Buffering 24-bit FLAC · " + t.title;
-    send({
-      cmd: "play_muzo",
-      video_id: t.stream_url.slice(5),
-      title: t.title,
-      artist: t.artist,
-      duration_secs: t.duration_secs || 200,
-      api_key: getMuzoKey()
-    });
+    if (PROXY_PORT > 0) {
+      send({ cmd: "pause" });
+      const vid = encodeURIComponent(t.stream_url.slice(5));
+      const k = encodeURIComponent(getMuzoKey());
+      playStream({ ...t, stream_url: `http://127.0.0.1:${PROXY_PORT}/muzo/${vid}?k=${k}` }, false);
+    } else {
+      streamGen++; stopWeb();
+      t.path = t.stream_url;
+      document.getElementById("deskTitle").textContent = "Buffering 24-bit FLAC · " + t.title;
+      send({
+        cmd: "play_muzo",
+        video_id: t.stream_url.slice(5),
+        title: t.title,
+        artist: t.artist,
+        duration_secs: t.duration_secs || 200,
+        api_key: getMuzoKey()
+      });
+    }
   } else if (t.path) {
     streamGen++; stopWeb();
     send({ cmd: "play", path: t.path });

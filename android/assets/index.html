@@ -69,6 +69,13 @@
   .feat-title { font-size: 16px; font-weight: 700; }
   .feat-sub { font-size: 11.5px; opacity: 0.85; margin-top: 2px; }
 
+  /* Horizontal Albums / Playlists Strip */
+  .h-strip { display: flex; gap: 11px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 14px; }
+  .h-strip::-webkit-scrollbar { display: none; }
+  .h-card { min-width: 128px; max-width: 128px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 8px; }
+  .h-art { width: 100%; aspect-ratio: 1; border-radius: 10px; background: #232433; overflow: hidden; margin-bottom: 7px; display: flex; align-items: center; justify-content: center; }
+  .h-art img { width: 100%; height: 100%; object-fit: cover; }
+
   /* Track Rows */
   .sec-title { font-size: 16px; font-weight: 700; margin: 10px 0 10px; display: flex; justify-content: space-between; align-items: center; }
   .track-list { display: flex; flex-direction: column; gap: 9px; }
@@ -181,6 +188,9 @@ const DEFAULT_JAMENDO = "7f64b0b1";
 let tab = "home";
 let sourceFilter = "muzo";
 let tracks = [];
+let albums = [];
+let playlists = [];
+let listTitle = "Top Tracks";
 let radioStations = [];
 let currentTrack = null;
 let isPaused = true;
@@ -246,18 +256,41 @@ function playWebStream(t, plain) {
 
 window.__onHomeLoaded = (b) => {
   tracks = (b && b.tracks) || [];
+  albums = (b && b.albums) || [];
+  playlists = (b && b.playlists) || [];
+  listTitle = "Top Tracks";
   render();
 };
 window.__onSearchLoaded = (list) => {
   tracks = list || [];
+  albums = [];
+  playlists = [];
+  listTitle = "Search Results";
   tab = "home";
   render();
 };
 window.__onSearchBundle = (b) => {
   tracks = (b && b.tracks) || [];
+  albums = (b && b.albums) || [];
+  playlists = (b && b.playlists) || [];
+  listTitle = "Search Results";
   tab = "home";
   render();
 };
+window.__onPlaylistLoaded = (list) => {
+  tracks = list || [];
+  albums = [];
+  playlists = [];
+  tab = "home";
+  document.getElementById("view").scrollTop = 0;
+  render();
+};
+
+function openCol(kind, id, title) {
+  listTitle = title || "Collection";
+  showToast("Opening " + listTitle + "...");
+  send({ cmd: "muzo_collection", kind, id, api_key: sGet("muzo_key", DEFAULT_MUZO) });
+}
 window.__onRadioLoaded = (list) => {
   radioStations = list || [];
   render();
@@ -494,7 +527,24 @@ function render() {
         <div class="feat-sub">Mood & Vibe Sets</div>
       </div>
     </div>
-    <div class="sec-title"><span>Top Tracks</span><span style="font-size:12px;color:var(--muted);">${tracks.length} songs</span></div>
+    ${(albums.length || playlists.length) ? `
+      <div class="sec-title"><span>Albums & Playlists</span></div>
+      <div class="h-strip">
+        ${albums.slice(0, 8).map((a, i) => `
+          <div class="h-card" onclick="openCol('album', albums[${i}].id, albums[${i}].title)">
+            <div class="h-art">${a.cover ? `<img src="${a.cover}" />` : "💿"}</div>
+            <div class="t-name" style="font-size:12.5px;">${a.title}</div>
+            <div class="t-sub" style="font-size:11px;">Album</div>
+          </div>`).join("")}
+        ${playlists.slice(0, 8).map((p, i) => `
+          <div class="h-card" onclick="openCol('playlist', playlists[${i}].id, playlists[${i}].title)">
+            <div class="h-art">${p.cover ? `<img src="${p.cover}" />` : "🎵"}</div>
+            <div class="t-name" style="font-size:12.5px;">${p.title}</div>
+            <div class="t-sub" style="font-size:11px;">Playlist</div>
+          </div>`).join("")}
+      </div>
+    ` : ""}
+    <div class="sec-title"><span>${listTitle}</span><span style="font-size:12px;color:var(--muted);">${tracks.length} songs</span></div>
     <div class="track-list">
       ${tracks.slice(0, 25).map((t, i) => `
         <div class="track-row ${currentTrack && currentTrack.id===t.id ? 'playing' : ''}" onclick="playTrack(tracks[${i}])">

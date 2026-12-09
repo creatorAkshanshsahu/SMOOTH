@@ -5,6 +5,8 @@ mod online;
 
 use audio::{scan_audio_folder, AudioEngine, TrackInfo};
 use serde::{Deserialize, Serialize};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -120,11 +122,25 @@ fn main() -> wry::Result<()> {
     let engine = Arc::new(Mutex::new(audio_engine));
     let library: Arc<Mutex<Vec<TrackInfo>>> = Arc::new(Mutex::new(Vec::new()));
 
+    // Lightweight local HTTP streaming proxy for instant zero-wait FLAC playback & seeking
+    let proxy_listener = TcpListener::bind("127.0.0.1:0").expect("Failed to bind local proxy");
+    let proxy_port = proxy_listener.local_addr().unwrap().port();
+    let url_cache: Arc<Mutex<std::collections::HashMap<String, String>>> =
+        Arc::new(Mutex::new(std::collections::HashMap::new()));
+    let url_cache_srv = url_cache.clone();
+    std::thread::spawn(move || {
+        for stream in proxy_listener.incoming().flatten() {
+            let cache = url_cache_srv.clone();
+            std::thread::spawn(move || handle_proxy_conn(stream, cache));
+        }
+    });
+
     let engine_ipc = engine.clone();
     let library_ipc = library.clone();
     let proxy_ipc = proxy.clone();
 
-    let html = include_str!("../ui/index.html");
+    let html = include_str!("../ui/index.html")
+        .replace("/*__PROXY_PORT__*/0", &proxy_port.to_string());
 
     let webview = WebViewBuilder::new()
         .with_html(html)
@@ -471,4 +487,72 @@ fn main() -> wry::Result<()> {
             _ => {}
         }
     });
+}
+
+fn handle_proxy_conn(
+    mut client: std::net::TcpStream,
+    cache: Arc<Mutex<std::collections::HashMap<String, String>>>,
+) {
+    let Ok(cloned) = client.try_clone() else { return; };
+    let mut reader = BufReader::new(cloned);
+    let mut req_line = String::new();
+    if reader.read_line(&mut req_line).is_err() { return; }
+    let mut range_hdr: Option<String> = None;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).is_err() || line.trim().is_empty() { break; }
+        if line.to_lowercase().starts_with("range:") {
+            range_hdr = Some(line[6..].trim().to_string());
+        }
+    }
+    // Path format: /muzo/<video_id>?k=<api_key>
+    let path = req_line.split_whitespace().nth(1).unwrap_or("");
+    let Some(rest) = path.strip_prefix("/muzo/") else { return; };
+    let (vid, key) = match rest.split_once("?k=") {
+        Some((v, k)) => (v, k),
+        None => (rest, ""),
+    };
+    let cdn_url = {
+        let map = cache.lock().unwrap();
+        map.get(vid).cloned()
+    }.or_else(|| {
+        let (u, _) = online::muzo_resolve_stream_url(vid, key)?;
+        cache.lock().unwrap().insert(vid.to_string(), u.clone());
+        Some(u)
+    });
+    let Some(u) = cdn_url else {
+        let _ = client.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+        return;
+    };
+
+    let mut req = ureq::get(&u)
+        .set("User-Agent", "AuraMusic/1.0")
+        .set("Authorization", &format!("Bearer {}", key));
+    if let Some(r) = &range_hdr {
+        req = req.set("Range", r);
+    }
+    let Ok(resp) = req.call() else {
+        let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n");
+        return;
+    };
+    let status = resp.status();
+    let status_text = if status == 206 { "206 Partial Content" } else { "200 OK" };
+    let ct = resp.header("Content-Type").unwrap_or("audio/flac").to_string();
+    let cl = resp.header("Content-Length").map(|s| s.to_string());
+    let cr = resp.header("Content-Range").map(|s| s.to_string());
+
+    let mut hdr = format!(
+        "HTTP/1.1 {status_text}\r\nContent-Type: {ct}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\n"
+    );
+    if let Some(v) = cl { hdr.push_str(&format!("Content-Length: {v}\r\n")); }
+    if let Some(v) = cr { hdr.push_str(&format!("Content-Range: {v}\r\n")); }
+    hdr.push_str("Connection: close\r\n\r\n");
+    if client.write_all(hdr.as_bytes()).is_err() { return; }
+
+    let mut r = resp.into_reader();
+    let mut buf = [0u8; 32768];
+    while let Ok(n) = r.read(&mut buf) {
+        if n == 0 { break; }
+        if client.write_all(&buf[..n]).is_err() { break; }
+    }
 }
