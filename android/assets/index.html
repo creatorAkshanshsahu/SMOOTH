@@ -190,9 +190,6 @@
   </div>
 </div>
 
-<audio id="webAudio" crossorigin="anonymous"></audio>
-<audio id="webAudioPlain"></audio>
-
 <script>
 const mem = {};
 function sGet(k, d = "") { try { return localStorage.getItem(k) || d; } catch { return mem[k] || d; } }
@@ -221,9 +218,6 @@ let eqBands = [0,0,0,0,0];
 let audioQuality = sGet("audio_quality", "hires");
 let streamGen = 0;
 
-const audioCors = document.getElementById("webAudio");
-const audioPlain = document.getElementById("webAudioPlain");
-let activeAudio = audioCors;
 
 function send(obj) {
   if (window.AuraBridge && window.AuraBridge.postMessage) {
@@ -242,36 +236,6 @@ function showToast(msg) {
   clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 3800);
 }
 window.__onError = showToast;
-
-[audioCors, audioPlain].forEach(el => {
-  el.addEventListener("timeupdate", () => {
-    if (el !== activeAudio || !currentTrack || (currentTrack.stream_url || "").startsWith("muzo:")) return;
-    position = el.currentTime || 0;
-    duration = el.duration || currentTrack.duration_secs || 0;
-    isPaused = el.paused;
-    updateMini();
-    if (tab === "np") updateNpTime();
-  });
-  el.addEventListener("ended", () => { if (el === activeAudio) nextTrack(); });
-});
-
-function playWebStream(t, plain) {
-  const el = plain ? audioPlain : audioCors;
-  (plain ? audioCors : audioPlain).pause();
-  activeAudio = el;
-  const gen = ++streamGen;
-  el.onerror = () => {
-    if (gen !== streamGen) return;
-    if (!plain) { playWebStream(t, true); return; }
-    isPaused = true; updateMini();
-    showToast("Stream unavailable: " + t.title);
-  };
-  el.src = t.stream_url;
-  el.play().catch(err => {
-    if (gen !== streamGen || (err && err.name === "AbortError")) return;
-    if (!plain) playWebStream(t, true);
-  });
-}
 
 window.__onHomeLoaded = (b) => {
   tracks = (b && b.tracks) || [];
@@ -333,15 +297,6 @@ window.__onCustomHome = (res) => {
   }
 };
 
-window.__onResolvedMeta = (info) => {
-  if (!info || !currentTrack) return;
-  currentTrack.quality_label = info.quality || currentTrack.quality_label;
-  currentTrack.badge = info.badge || currentTrack.badge;
-  updateMini();
-  if (tab === "np") render();
-  showToast(`Playing via ${info.source} (${info.quality})`);
-};
-
 function openCol(kind, id, title) {
   listTitle = title || "Collection";
   showToast("Opening " + listTitle + "...");
@@ -377,95 +332,6 @@ function fmt(s) {
   return `${m}:${sec.toString().padStart(2, "0")}`;
 }
 
-function playTrack(t) {
-  if (!t) return;
-  currentTrack = t;
-  isPaused = false;
-  position = 0;
-  duration = t.duration_secs || 180;
-  if (String(t.id).startsWith("it:")) {
-    streamGen++; audioCors.pause(); audioPlain.pause();
-    showToast("Resolving Addon / Muzo / Backup: " + t.title);
-    send({
-      cmd: "resolve_play",
-      title: t.title,
-      artist: t.artist,
-      bitchord_url: sGet("bitchord_url"),
-      muzo_key: sGet("muzo_key", DEFAULT_MUZO),
-      fallback_url: t.stream_url || ""
-    });
-  } else if ((t.stream_url || "").startsWith("muzo:")) {
-    streamGen++; audioCors.pause(); audioPlain.pause();
-    showToast("Loading FLAC: " + t.title);
-    send({ cmd: "muzo_related", video_id: t.stream_url.slice(5), api_key: sGet("muzo_key", DEFAULT_MUZO) });
-    send({ cmd: "play_muzo", video_id: t.stream_url.slice(5), title: t.title, artist: t.artist, duration_secs: duration, api_key: sGet("muzo_key", DEFAULT_MUZO) });
-  } else if ((t.stream_url || "").startsWith("bitchord:")) {
-    streamGen++; audioCors.pause(); audioPlain.pause();
-    const [base, tid] = t.stream_url.slice(9).split("|");
-    showToast("Playing Addon: " + t.title);
-    send({ cmd: "bitchord_play", base_url: base, track_id: tid });
-  } else if (t.stream_url) {
-    streamGen++; audioCors.pause(); audioPlain.pause();
-    showToast("Playing: " + t.title);
-    send({ cmd: "play_url", url: t.stream_url });
-  }
-  lyrics = ["Loading lyrics..."];
-  send({ cmd: "fetch_lyrics", artist: t.artist, title: t.title });
-  updateMini();
-  render();
-}
-
-function togglePlay() {
-  if (!currentTrack) { if (tracks[0]) playTrack(tracks[0]); return; }
-  if ((currentTrack.stream_url || "").startsWith("muzo:")) {
-    send({ cmd: isPaused ? "resume" : "pause" });
-    isPaused = !isPaused;
-  } else {
-    if (activeAudio.paused) { activeAudio.play().catch(() => {}); isPaused = false; }
-    else { activeAudio.pause(); isPaused = true; }
-  }
-  updateMini();
-  if (tab === "np") render();
-}
-
-function nextTrack() {
-  const list = tab === "radio" ? radioStations : tracks;
-  if (!list.length) return;
-  const idx = list.findIndex(x => x.id === (currentTrack && currentTrack.id));
-  playTrack(list[(idx + 1) % list.length]);
-}
-function prevTrack() {
-  const list = tab === "radio" ? radioStations : tracks;
-  if (!list.length) return;
-  const idx = list.findIndex(x => x.id === (currentTrack && currentTrack.id));
-  playTrack(list[(idx - 1 + list.length) % list.length]);
-}
-
-function seekTo(pct) {
-  const secs = (parseFloat(pct) / 100) * (duration || 1);
-  if ((currentTrack && currentTrack.stream_url || "").startsWith("muzo:")) send({ cmd: "seek", secs });
-  else activeAudio.currentTime = secs;
-}
-
-function updateMini() {
-  const mp = document.getElementById("miniPlayer");
-  if (!currentTrack || tab === "np") { mp.classList.add("hidden"); return; }
-  mp.classList.remove("hidden");
-  document.getElementById("miniTitle").textContent = currentTrack.title;
-  document.getElementById("miniSub").textContent = `${currentTrack.artist} · ${currentTrack.badge || "FLAC"}`;
-  document.getElementById("miniThumb").innerHTML = currentTrack.cover ? `<img src="${currentTrack.cover}" />` : "♫";
-  document.getElementById("miniPlayBtn").textContent = isPaused ? "▶" : "⏸";
-}
-
-function updateNpTime() {
-  const sc = document.getElementById("npSeek");
-  const t1 = document.getElementById("npT1");
-  const t2 = document.getElementById("npT2");
-  if (sc) sc.value = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
-  if (t1) t1.textContent = fmt(position);
-  if (t2) t2.textContent = "-" + fmt(Math.max(0, duration - position));
-}
-
 function setTab(t) {
   tab = t;
   ["home","dj","np","radio","settings"].forEach(k => document.getElementById("tab-" + k).classList.toggle("lime", k === t));
@@ -492,38 +358,6 @@ function doSearch(q) {
 
 function render() {
   const v = document.getElementById("view");
-  if (tab === "np") {
-    const t = currentTrack || tracks[0] || { title: "Select a song", artist: "Aura Music", badge: "FLAC", cover: "" };
-    v.innerHTML = `
-      <div class="hdr">
-        <button class="icon-btn" onclick="setTab('home')">←</button>
-        <span style="font-size:14px; font-weight:600;">Now Playing</span>
-        <button class="chip" onclick="skin = skin==='circle'?'vinyl':'circle'; render()">${skin==='vinyl'?'Vinyl':'Circle'}</button>
-      </div>
-      <div class="np-wrap">
-        <div class="np-art ${skin==='vinyl' && !isPaused ? 'spin' : ''}" style="${skin==='vinyl'?'border:14px solid #14141a; box-shadow:0 0 0 2px var(--lime);':''}">
-          ${t.cover ? `<img src="${t.cover}" />` : "♫"}
-        </div>
-        <div style="font-size:20px; font-weight:700;">${t.title}</div>
-        <div style="font-size:13px; color:var(--muted); margin-top:4px;">${t.artist} · <span style="color:var(--lime);">${t.badge || "FLAC"}</span></div>
-        <div class="lyrics-box">
-          <div class="lyrics-dim">${lyrics[0] || ""}</div>
-          <div class="lyrics-lit">${lyrics[1] || ""}</div>
-          <div class="lyrics-dim">${lyrics[2] || ""}</div>
-        </div>
-        <input type="range" class="scrubber" id="npSeek" min="0" max="100" value="${duration>0?(position/duration)*100:0}" onchange="seekTo(this.value)" />
-        <div class="time-row"><span id="npT1">${fmt(position)}</span><span id="npT2">-${fmt(Math.max(0, duration-position))}</span></div>
-        <div class="controls">
-          <button class="icon-btn" onclick="setTab('dj')">AI</button>
-          <button class="icon-btn" onclick="prevTrack()">⏮</button>
-          <button class="icon-btn lime" style="width:58px;height:58px;font-size:20px;" onclick="togglePlay()">${isPaused?"▶":"⏸"}</button>
-          <button class="icon-btn" onclick="nextTrack()">⏭</button>
-          <button class="icon-btn" onclick="setTab('settings')">EQ</button>
-        </div>
-      </div>`;
-    return;
-  }
-
   if (tab === "dj") {
     v.innerHTML = `
       <div class="hdr"><div class="hdr-title">AI Song Prompt</div></div>
@@ -552,9 +386,9 @@ function render() {
       <div class="track-list">
         ${radioStations.map((s, i) => `
           <div class="track-row" onclick="playTrack(radioStations[${i}])">
-            <div class="thumb">${s.cover ? `<img src="${s.cover}" onerror="this.remove()" />` : "FM"}</div>
-            <div class="meta"><div class="t-name">${s.title}</div><div class="t-sub">${s.quality_label}</div></div>
-            <span class="badge">${s.badge}</span>
+            <div class="thumb">${s.cover ? `<img src="${esc(s.cover)}" onerror="this.remove()" />` : "FM"}</div>
+            <div class="meta"><div class="t-name">${esc(s.title)}</div><div class="t-sub">${esc(s.quality_label)}</div></div>
+            <span class="badge">${esc(s.badge)}</span>
           </div>`).join("") || `<p style="color:var(--muted);">Loading live radio...</p>`}
       </div>`;
     return;
@@ -578,9 +412,9 @@ function render() {
           ${[["hires","Hi-Res"],["lossless","Lossless"],["high","High"],["low","Low"]].map(([k,lbl]) => `<button class="chip ${audioQuality===k?'active':''}" onclick="audioQuality='${k}';sSet('audio_quality','${k}');render()">${lbl}</button>`).join("")}
         </div>
       </div>
-      <div class="field"><label>Self-Hosted BitChord Addon URL</label><input id="mobAddonUrl" placeholder="http://localhost:3000" value="${sGet('bitchord_url')}" onchange="sSet('bitchord_url',this.value)" /></div>
+      <div class="field"><label>Self-Hosted BitChord Addon URL</label><input id="mobAddonUrl" placeholder="http://localhost:3000" value="${esc(addonUrl())}" onchange="sSet('bitchord_url',this.value)" /></div>
       <div class="chips">
-        <button class="chip active" onclick="const u=document.getElementById('mobAddonUrl').value.trim(); if(!u){showToast('Enter addon URL');return;} sSet('bitchord_url',u); sSet('bitchord_active','1'); showToast('Connecting...'); send({cmd:'custom_get', url:u, token:'', cb:'__onCustomHome'})">Connect Addon</button>
+        <button class="chip active" onclick="const u=document.getElementById('mobAddonUrl').value.trim(); sSet('bitchord_url',u||'off'); if(u) send({cmd:'addon_check',url:u})">Save and test addon</button>
         <button class="chip" onclick="loadSource('muzo'); setTab('home')">Reload Muzo</button>
       </div>
       <div class="field"><label>Muzo Data API Key (Lossless FLAC)</label><input value="${sGet('muzo_key', DEFAULT_MUZO)}" onchange="sSet('muzo_key',this.value)" /></div>
@@ -611,11 +445,11 @@ function render() {
         <div class="hero-back1"></div>
         <div class="hero-back2"></div>
         <div class="hero-main">
-          <div class="hero-art">${hero.cover ? `<img src="${hero.cover}" />` : "♫"}</div>
+          <div class="hero-art">${hero.cover ? `<img src="${esc(hero.cover)}" />` : "♫"}</div>
           <div class="meta">
-            <div style="font-size:11px;opacity:0.8;font-weight:600;">DISCOVER WEEKLY · ${hero.badge || "FLAC"}</div>
-            <div style="font-size:18px;font-weight:800;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${hero.title}</div>
-            <div style="font-size:12.5px;opacity:0.85;">${hero.artist}</div>
+            <div style="font-size:11px;opacity:0.8;font-weight:600;">DISCOVER WEEKLY · ${esc(hero.badge || "FLAC")}</div>
+            <div style="font-size:18px;font-weight:800;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(hero.title)}</div>
+            <div style="font-size:12.5px;opacity:0.85;">${esc(hero.artist)}</div>
           </div>
           <button class="icon-btn lime" style="width:40px;height:40px;">▶</button>
         </div>
@@ -636,14 +470,14 @@ function render() {
       <div class="h-strip">
         ${albums.slice(0, 8).map((a, i) => `
           <div class="h-card" onclick="openCol('album', albums[${i}].id, albums[${i}].title)">
-            <div class="h-art">${a.cover ? `<img src="${a.cover}" />` : "💿"}</div>
-            <div class="t-name" style="font-size:12.5px;">${a.title}</div>
+            <div class="h-art">${a.cover ? `<img src="${esc(a.cover)}" />` : "💿"}</div>
+            <div class="t-name" style="font-size:12.5px;">${esc(a.title)}</div>
             <div class="t-sub" style="font-size:11px;">Album</div>
           </div>`).join("")}
         ${playlists.slice(0, 8).map((p, i) => `
           <div class="h-card" onclick="openCol('playlist', playlists[${i}].id, playlists[${i}].title)">
-            <div class="h-art">${p.cover ? `<img src="${p.cover}" />` : "🎵"}</div>
-            <div class="t-name" style="font-size:12.5px;">${p.title}</div>
+            <div class="h-art">${p.cover ? `<img src="${esc(p.cover)}" />` : "🎵"}</div>
+            <div class="t-name" style="font-size:12.5px;">${esc(p.title)}</div>
             <div class="t-sub" style="font-size:11px;">Playlist</div>
           </div>`).join("")}
       </div>
@@ -653,9 +487,9 @@ function render() {
       <div class="h-strip">
         ${recommended.slice(0, 10).map((r, i) => `
           <div class="h-card" onclick="playTrack(recommended[${i}])">
-            <div class="h-art">${r.cover ? `<img src="${r.cover}" />` : "♫"}</div>
-            <div class="t-name" style="font-size:12.5px;">${r.title}</div>
-            <div class="t-sub" style="font-size:11px;">${r.artist}</div>
+            <div class="h-art">${r.cover ? `<img src="${esc(r.cover)}" />` : "♫"}</div>
+            <div class="t-name" style="font-size:12.5px;">${esc(r.title)}</div>
+            <div class="t-sub" style="font-size:11px;">${esc(r.artist)}</div>
           </div>`).join("")}
       </div>
     ` : ""}
@@ -663,27 +497,27 @@ function render() {
     <div class="track-list">
       ${tracks.slice(0, 25).map((t, i) => `
         <div class="track-row ${currentTrack && currentTrack.id===t.id ? 'playing' : ''}" onclick="playTrack(tracks[${i}])">
-          <div class="thumb">${t.cover ? `<img src="${t.cover}" />` : "♫"}</div>
+          <div class="thumb">${t.cover ? `<img src="${esc(t.cover)}" />` : "♫"}</div>
           <div class="meta">
-            <div class="t-name">${t.title}</div>
-            <div class="t-sub">${t.artist}</div>
+            <div class="t-name">${esc(t.title)}</div>
+            <div class="t-sub">${esc(t.artist)}</div>
           </div>
-          <span class="badge">${t.badge || "FLAC"}</span>
+          <span class="badge">${esc(t.badge || "FLAC")}</span>
         </div>`).join("") || `<p style="color:var(--muted);">Loading catalog...</p>`}
     </div>`;
 }
 
 window.addEventListener("DOMContentLoaded", () => {
   ["home","dj","np","radio","settings"].forEach(k => {
-    document.getElementById("tab-" + k).addEventListener("click", () => setTab(k));
+    document.getElementById("tab-" + k).addEventListener("click", () => k === "np" ? openPlayer() : setTab(k));
   });
-  document.getElementById("miniMeta").addEventListener("click", () => setTab("np"));
-  document.getElementById("miniThumb").addEventListener("click", () => setTab("np"));
+  document.getElementById("miniPlayer").addEventListener("click", openPlayer);
   document.getElementById("miniPlayBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePlay(); });
 
   render();
   send({ cmd: "apple_home" });
 });
 </script>
+<script src="player.js"></script>
 </body>
 </html>

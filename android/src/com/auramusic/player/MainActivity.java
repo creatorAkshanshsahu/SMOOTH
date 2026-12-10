@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.audiofx.Equalizer;
 import android.os.Bundle;
@@ -409,6 +411,77 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    private boolean losslessOutput() {
+        for (AudioDeviceInfo d : ((AudioManager) getSystemService(AUDIO_SERVICE)).getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            int t = d.getType();
+            if (t == 3 || t == 4 || t == 5 || t == 6 || t == 9 || t == 11 || t == 13 || t == 22) return true; // wired, line, HDMI, USB, dock
+        }
+        return false;
+    }
+
+    /** Stages: 0 addon, 1 direct/Muzo, 2 Audius, 3 preview. A playback error moves to the next. */
+    private void resolveAndPlay(JSONObject o, int gen, int stage) {
+        String id = o.optString("id"), title = o.optString("title"), artist = o.optString("artist"),
+            src = o.optString("stream_url"), mk = o.optString("muzo_key"), q = enc((artist + " " + title).trim());
+        double secs = o.optDouble("duration", 0);
+        boolean catalog = id.startsWith("it:"), muzo = id.startsWith("muzo:");
+        Resolver.Result r = null;
+        int at = stage;
+        for (; at < 4 && r == null && playGen.get() == gen; at++) {
+            try {
+                if (at == 0 && (catalog || muzo) && !o.optString("addon").isEmpty()) {
+                    r = Resolver.addon(o.optString("addon"), losslessOutput(), o.optString("quality", "lossless"), title, artist, secs);
+                } else if (at == 1) {
+                    String vid = muzo ? id.substring(5) : "";
+                    if (catalog && !mk.isEmpty()) vid = firstMatch(parseMuzoBundle(httpGet("https://data.kouzu.in/api/v1/ytm/search?q=" + q, null, mk)).optJSONArray("tracks"), title, artist, secs, "stream_url").replace("muzo:", "");
+                    if (!vid.isEmpty() && proxyPort > 0) r = new Resolver.Result("http://127.0.0.1:" + proxyPort + "/muzo/" + enc(vid) + "?k=" + enc(mk), "Muzo", "Lossless");
+                    else if (!catalog && !muzo) r = new Resolver.Result(src, "Direct", o.optString("badge"));
+                } else if (at == 2 && (catalog || muzo)) {
+                    String u = firstMatch(parseAudius(httpGet("https://api.audius.co/v1/tracks/search?query=" + q + "&app_name=AuraMusic&limit=5", null, null)), title, artist, secs, "stream_url");
+                    if (!u.isEmpty()) r = new Resolver.Result(u, "Audius", "320 kbps");
+                } else if (at == 3 && catalog && !src.isEmpty()) {
+                    r = new Resolver.Result(src, "Apple", "30 s preview");
+                }
+            } catch (Exception e) {
+                if (at == 0) eval("showToast(" + JSONObject.quote("Addon skipped: " + e.getMessage()) + ")");
+            }
+        }
+        if (playGen.get() != gen) return;
+        if (r == null) { eval("window.__onError('No playable source found')"); return; }
+        final Resolver.Result found = r;
+        final int next = at;
+        eval("window.__onResolved(" + JSONObject.quote(found.source + " · " + found.quality) + ")");
+        runOnUiThread(() -> {
+            if (playGen.get() != gen) return;
+            try {
+                releasePlayer();
+                mediaPlayer = newMusicPlayer();
+                mediaPlayer.setDataSource(found.url);
+                mediaPlayer.setOnPreparedListener(mp -> { playerPrepared = true; applyEqToPlayer(); mp.start(); });
+                mediaPlayer.setOnCompletionListener(mp -> eval("window.__onEnded()"));
+                mediaPlayer.setOnErrorListener((mp, w, x) -> {
+                    playerPrepared = false;
+                    executor.execute(() -> resolveAndPlay(o, gen, next));
+                    return true;
+                });
+                mediaPlayer.prepareAsync();
+            } catch (Exception e) { executor.execute(() -> resolveAndPlay(o, gen, next)); }
+        });
+    }
+
+    private String firstMatch(JSONArray a, String title, String artist, double secs, String key) {
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject t = a.optJSONObject(i);
+            if (Resolver.matches(title, artist, secs, t.optString("title"), t.optString("artist"), t.optDouble("duration_secs", 0))) return t.optString(key);
+        }
+        return "";
+    }
+
+    @Override
+    public void onBackPressed() {
+        webView.evaluateJavascript("window.__back()", v -> { if (!"true".equals(v)) finish(); });
+    }
+
     public class AuraBridge {
         @JavascriptInterface
         public void postMessage(final String jsonStr) {
@@ -457,59 +530,6 @@ public class MainActivity extends Activity {
                             if (!ok) { res.put("ok", false); res.put("error", "Could not reach server or invalid JSON"); }
                         }
                         eval("window['" + cb + "'] && window['" + cb + "'](" + res.toString() + ");");
-                    } else if ("bitchord_search".equals(cmd)) {
-                        String base = obj.optString("base_url", "").trim().replaceAll("/+$", "");
-                        String q = enc(obj.optString("query", ""));
-                        String raw = httpGet(base + "/search?q=" + q, null, null);
-                        JSONArray out = new JSONArray();
-                        if (raw != null) {
-                            JSONArray arr = raw.trim().startsWith("[") ? new JSONArray(raw)
-                                : new JSONObject(raw).optJSONArray("results") != null ? new JSONObject(raw).optJSONArray("results")
-                                : new JSONObject(raw).optJSONArray("tracks");
-                            if (arr != null) {
-                                for (int i = 0; i < arr.length(); i++) {
-                                    JSONObject t = arr.getJSONObject(i);
-                                    String id = t.optString("id", "" + i);
-                                    String direct = t.optString("url", t.optString("streamUrl", t.optString("audioUrl", "")));
-                                    String streamUrl = direct.isEmpty() ? ("bitchord:" + base + "|" + id) : (direct.startsWith("http") ? direct : base + direct);
-                                    JSONObject o = new JSONObject();
-                                    o.put("id", "bc:" + id);
-                                    o.put("title", t.optString("title", t.optString("name", "Track")));
-                                    o.put("artist", t.optString("artist", "BitChord Addon"));
-                                    o.put("cover", t.optString("cover", t.optString("artwork", "")));
-                                    o.put("duration_secs", t.optDouble("duration", 200));
-                                    o.put("stream_url", streamUrl);
-                                    o.put("badge", t.optString("quality", "ADDON"));
-                                    out.put(o);
-                                }
-                            }
-                        }
-                        eval("window.__onSearchLoaded && window.__onSearchLoaded(" + out.toString() + ");");
-                    } else if ("bitchord_play".equals(cmd)) {
-                        String base = obj.optString("base_url", "").trim().replaceAll("/+$", "");
-                        String tid = enc(obj.optString("track_id", ""));
-                        String streamUrl = base + "/audio/" + tid;
-                        String raw = httpGet(base + "/stream/" + tid, null, null);
-                        if (raw != null && raw.trim().startsWith("{")) {
-                            JSONObject r = new JSONObject(raw);
-                            String u = r.optString("url", r.optString("streamUrl", r.optString("audioUrl", "")));
-                            if (!u.isEmpty()) streamUrl = u.startsWith("http") ? u : base + u;
-                        }
-                        final String finalUrl = streamUrl;
-                        runOnUiThread(() -> {
-                            try {
-                                releasePlayer();
-                                mediaPlayer = newMusicPlayer();
-                                mediaPlayer.setDataSource(finalUrl);
-                                mediaPlayer.setOnPreparedListener(mp -> { playerPrepared = true; applyEqToPlayer(); mp.start(); });
-                                mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                                    playerPrepared = false;
-                                    eval("window.__onError && window.__onError('Addon stream error (" + what + ")');");
-                                    return true;
-                                });
-                                mediaPlayer.prepareAsync();
-                            } catch (Exception ignored) {}
-                        });
                     } else if ("apple_home".equals(cmd)) {
                         JSONObject b = new JSONObject();
                         b.put("tracks", parseAppleTracks(httpGet("https://itunes.apple.com/search?term=top+hits&entity=song&limit=16", null, null)));
@@ -527,107 +547,13 @@ public class MainActivity extends Activity {
                         String cid = enc(obj.optString("id", "").replace("apple_album:", ""));
                         JSONArray tracks = parseAppleTracks(httpGet("https://itunes.apple.com/lookup?id=" + cid + "&entity=song", null, null));
                         eval("window.__onPlaylistLoaded && window.__onPlaylistLoaded(" + tracks.toString() + ");");
-                    } else if ("resolve_play".equals(cmd)) {
-                        final int myGen = playGen.incrementAndGet();
-                        String title = obj.optString("title", "");
-                        String artist = obj.optString("artist", "");
-                        String q = enc((artist + " " + title).trim());
-                        String bc = obj.optString("bitchord_url", "").trim().replaceAll("/+$", "");
-                        String mk = obj.optString("muzo_key", "").trim();
-                        String fb = obj.optString("fallback_url", "");
-
-                        String resolvedUrl = null, srcName = "Apple Preview", qLabel = "Apple AAC · Preview", badge = "PREVIEW";
-                        // 1. Self-hosted BitChord Addon
-                        if (!bc.isEmpty()) {
-                            String raw = httpGet(bc + "/search?q=" + q, null, null);
-                            if (raw != null) {
-                                JSONArray arr = raw.trim().startsWith("[") ? new JSONArray(raw) : new JSONObject(raw).optJSONArray("results");
-                                if (arr != null && arr.length() > 0) {
-                                    JSONObject h = arr.getJSONObject(0);
-                                    String tid = h.optString("id", "");
-                                    String u = h.optString("url", h.optString("streamUrl", h.optString("audioUrl", "")));
-                                    if (u.isEmpty() && !tid.isEmpty()) {
-                                        String sr = httpGet(bc + "/stream/" + enc(tid), null, null);
-                                        if (sr != null && sr.trim().startsWith("{")) {
-                                            JSONObject sjo = new JSONObject(sr);
-                                            u = sjo.optString("url", sjo.optString("streamUrl", sjo.optString("audioUrl", "")));
-                                        }
-                                        if (u.isEmpty()) u = bc + "/audio/" + enc(tid);
-                                    }
-                                    if (!u.isEmpty()) {
-                                        resolvedUrl = u.startsWith("http") ? u : bc + u;
-                                        srcName = "BitChord Addon";
-                                        qLabel = h.optString("quality", "Lossless FLAC");
-                                        badge = "ADDON";
-                                    }
-                                }
-                            }
-                        }
-                        // 2. Muzo Lossless FLAC (via local proxy)
-                        if (resolvedUrl == null && !mk.isEmpty()) {
-                            JSONObject mb = parseMuzoBundle(httpGet("https://data.kouzu.in/api/v1/ytm/search?q=" + q, null, mk));
-                            JSONArray mt = mb.optJSONArray("tracks");
-                            if (mt != null && mt.length() > 0) {
-                                String vid = mt.getJSONObject(0).optString("stream_url", "").replace("muzo:", "");
-                                if (!vid.isEmpty()) {
-                                    for (int w = 0; w < 10 && proxyPort == 0; w++) Thread.sleep(30);
-                                    if (proxyPort > 0) {
-                                        resolvedUrl = "http://127.0.0.1:" + proxyPort + "/muzo/" + enc(vid) + "?k=" + enc(mk);
-                                        srcName = "Muzo Lossless"; qLabel = "Lossless FLAC (Muzo)"; badge = "FLAC";
-                                    }
-                                }
-                            }
-                        }
-                        // 3. Audius 320 kbps
-                        if (resolvedUrl == null) {
-                            JSONArray au = parseAudius(httpGet("https://api.audius.co/v1/tracks/search?query=" + q + "&app_name=AuraMusic&limit=1", null, null));
-                            if (au.length() > 0) {
-                                resolvedUrl = au.getJSONObject(0).optString("stream_url", null);
-                                srcName = "Audius"; qLabel = "320 kbps Full Stream"; badge = "320K";
-                            }
-                        }
-                        if (resolvedUrl == null) resolvedUrl = fb;
-                        if (playGen.get() != myGen || resolvedUrl == null || resolvedUrl.isEmpty()) return;
-
-                        JSONObject info = new JSONObject();
-                        info.put("source", srcName); info.put("quality", qLabel); info.put("badge", badge);
-                        eval("window.__onResolvedMeta && window.__onResolvedMeta(" + info.toString() + ");");
-
-                        final String playTarget = resolvedUrl;
-                        runOnUiThread(() -> {
-                            try {
-                                releasePlayer();
-                                mediaPlayer = newMusicPlayer();
-                                mediaPlayer.setDataSource(playTarget);
-                                mediaPlayer.setOnPreparedListener(mp -> { playerPrepared = true; applyEqToPlayer(); mp.start(); });
-                                mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                                    playerPrepared = false;
-                                    eval("window.__onError && window.__onError('Stream error (" + what + ")');");
-                                    return true;
-                                });
-                                mediaPlayer.prepareAsync();
-                            } catch (Exception ignored) {}
-                        });
-                    } else if ("play_url".equals(cmd)) {
-                        final int myGen = playGen.incrementAndGet();
-                        final String url = obj.optString("url", "");
-                        if (url.isEmpty() || playGen.get() != myGen) return;
-                        runOnUiThread(() -> {
-                            try {
-                                releasePlayer();
-                                mediaPlayer = newMusicPlayer();
-                                mediaPlayer.setDataSource(url);
-                                mediaPlayer.setOnPreparedListener(mp -> { playerPrepared = true; applyEqToPlayer(); mp.start(); });
-                                mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                                    playerPrepared = false;
-                                    eval("window.__onError && window.__onError('Stream failed (" + what + ")');");
-                                    return true;
-                                });
-                                mediaPlayer.prepareAsync();
-                            } catch (Exception e) {
-                                eval("window.__onError && window.__onError('Stream error');");
-                            }
-                        });
+                    } else if ("play".equals(cmd)) {
+                        resolveAndPlay(obj, playGen.incrementAndGet(), 0);
+                    } else if ("addon_check".equals(cmd)) {
+                        String msg;
+                        try { msg = "Connected: " + Resolver.manifest(obj.optString("url"), losslessOutput()).optString("name", "addon"); }
+                        catch (Exception e) { msg = "Addon not usable: " + e.getMessage(); }
+                        eval("showToast(" + JSONObject.quote(msg) + ")");
                     } else if ("muzo_search".equals(cmd)) {
                         String key = obj.optString("api_key", "");
                         String q = enc(obj.optString("query", ""));
@@ -695,42 +621,13 @@ public class MainActivity extends Activity {
                         String u = "https://lrclib.net/api/get?artist_name=" + enc(obj.optString("artist", "")) + "&track_name=" + enc(obj.optString("title", ""));
                         String raw = httpGet(u, null, null);
                         if (raw != null) eval("window.__onLyricsLoaded && window.__onLyricsLoaded(" + raw + ");");
-                    } else if ("play_muzo".equals(cmd)) {
-                        final int myGen = playGen.incrementAndGet();
-                        final String key = obj.optString("api_key", "");
-                        final String vid = enc(obj.optString("video_id", ""));
-                        // Wait briefly if proxyPort is still binding
-                        for (int w = 0; w < 10 && proxyPort == 0; w++) Thread.sleep(30);
-                        if (playGen.get() != myGen || proxyPort == 0) return;
-                        final String localStream = "http://127.0.0.1:" + proxyPort + "/muzo/" + vid + "?k=" + enc(key);
-                        runOnUiThread(() -> {
-                            try {
-                                releasePlayer();
-                                mediaPlayer = newMusicPlayer();
-                                mediaPlayer.setDataSource(localStream);
-                                mediaPlayer.setOnPreparedListener(mp -> {
-                                    playerPrepared = true;
-                                    applyEqToPlayer();
-                                    mp.start();
-                                });
-                                mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                                    playerPrepared = false;
-                                    eval("window.__onError && window.__onError('Stream error (" + what + ")');");
-                                    return true;
-                                });
-                                mediaPlayer.prepareAsync();
-                            } catch (Exception e) {
-                                eval("window.__onError && window.__onError('Playback failed');");
-                            }
-                        });
                     } else if ("pause".equals(cmd)) {
-                        playGen.incrementAndGet();
-                        runOnUiThread(() -> { if (mediaPlayer != null && mediaPlayer.isPlaying()) mediaPlayer.pause(); });
+                        runOnUiThread(() -> { if (mediaPlayer != null && playerPrepared) mediaPlayer.pause(); });
                     } else if ("resume".equals(cmd)) {
-                        runOnUiThread(() -> { if (mediaPlayer != null && !mediaPlayer.isPlaying()) mediaPlayer.start(); });
+                        runOnUiThread(() -> { if (mediaPlayer != null && playerPrepared) mediaPlayer.start(); });
                     } else if ("seek".equals(cmd)) {
                         final int ms = (int)(obj.optDouble("secs", 0) * 1000);
-                        runOnUiThread(() -> { if (mediaPlayer != null) mediaPlayer.seekTo(ms); });
+                        runOnUiThread(() -> { if (mediaPlayer != null && playerPrepared) mediaPlayer.seekTo(ms); });
                     } else if ("set_eq".equals(cmd)) {
                         JSONArray b = obj.optJSONArray("bands");
                         if (b != null) {

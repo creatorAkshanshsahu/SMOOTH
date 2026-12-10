@@ -43,7 +43,7 @@ jobs:
 
           mkdir -p android/build/obj android/build/dex
           "$BT/aapt2" link -o android/build/base.apk --manifest android/AndroidManifest.xml -I "$JAR" -A android/assets
-          javac --release 11 -classpath "$JAR" -d android/build/obj android/src/com/auramusic/player/MainActivity.java
+          javac --release 11 -classpath "$JAR" -d android/build/obj android/src/com/auramusic/player/*.java
           "$BT/d8" --lib "$JAR" --output android/build/dex $(find android/build/obj -name '*.class')
 
           cp android/build/base.apk android/build/unaligned.apk
