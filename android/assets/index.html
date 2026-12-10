@@ -202,7 +202,7 @@ const DEFAULT_MUZO = "muzo_live_d15c120af3fd0af12a8683ea71952352137900586396857e
 const DEFAULT_JAMENDO = "7f64b0b1";
 
 let tab = "home";
-let sourceFilter = "muzo";
+let sourceFilter = "apple";
 let tracks = [];
 let recommended = [];
 let albums = [];
@@ -333,10 +333,20 @@ window.__onCustomHome = (res) => {
   }
 };
 
+window.__onResolvedMeta = (info) => {
+  if (!info || !currentTrack) return;
+  currentTrack.quality_label = info.quality || currentTrack.quality_label;
+  currentTrack.badge = info.badge || currentTrack.badge;
+  updateMini();
+  if (tab === "np") render();
+  showToast(`Playing via ${info.source} (${info.quality})`);
+};
+
 function openCol(kind, id, title) {
   listTitle = title || "Collection";
   showToast("Opening " + listTitle + "...");
-  send({ cmd: "muzo_collection", kind, id, api_key: sGet("muzo_key", DEFAULT_MUZO) });
+  if (String(id).startsWith("apple_album:")) send({ cmd: "apple_album", id: String(id) });
+  else send({ cmd: "muzo_collection", kind, id, api_key: sGet("muzo_key", DEFAULT_MUZO) });
 }
 window.__onRadioLoaded = (list) => {
   radioStations = list || [];
@@ -373,7 +383,18 @@ function playTrack(t) {
   isPaused = false;
   position = 0;
   duration = t.duration_secs || 180;
-  if ((t.stream_url || "").startsWith("muzo:")) {
+  if (String(t.id).startsWith("it:")) {
+    streamGen++; audioCors.pause(); audioPlain.pause();
+    showToast("Resolving Addon / Muzo / Backup: " + t.title);
+    send({
+      cmd: "resolve_play",
+      title: t.title,
+      artist: t.artist,
+      bitchord_url: sGet("bitchord_url"),
+      muzo_key: sGet("muzo_key", DEFAULT_MUZO),
+      fallback_url: t.stream_url || ""
+    });
+  } else if ((t.stream_url || "").startsWith("muzo:")) {
     streamGen++; audioCors.pause(); audioPlain.pause();
     showToast("Loading FLAC: " + t.title);
     send({ cmd: "muzo_related", video_id: t.stream_url.slice(5), api_key: sGet("muzo_key", DEFAULT_MUZO) });
@@ -455,7 +476,8 @@ function setTab(t) {
 
 function loadSource(src) {
   sourceFilter = src;
-  if (src === "muzo") send({ cmd: "muzo_home", api_key: sGet("muzo_key", DEFAULT_MUZO) });
+  if (src === "apple") send({ cmd: "apple_home" });
+  else if (src === "muzo") send({ cmd: "muzo_home", api_key: sGet("muzo_key", DEFAULT_MUZO) });
   else if (src === "jamendo") send({ cmd: "jamendo_home", client_id: sGet("jamendo_id", DEFAULT_JAMENDO) });
   else if (src === "audius") send({ cmd: "fetch_home" });
   render();
@@ -464,10 +486,8 @@ function loadSource(src) {
 function doSearch(q) {
   q = (q || "").trim();
   if (!q) return;
-  const bcUrl = sGet("bitchord_url");
-  if (bcUrl && sGet("bitchord_active") === "1") send({ cmd: "bitchord_search", base_url: bcUrl, query: q });
-  else if (sourceFilter === "jamendo") send({ cmd: "jamendo_search", query: q, client_id: sGet("jamendo_id", DEFAULT_JAMENDO) });
-  else send({ cmd: "muzo_search", query: q, api_key: sGet("muzo_key", DEFAULT_MUZO) });
+  if (sourceFilter === "jamendo") send({ cmd: "jamendo_search", query: q, client_id: sGet("jamendo_id", DEFAULT_JAMENDO) });
+  else send({ cmd: "apple_search", query: q });
 }
 
 function render() {
@@ -582,9 +602,9 @@ function render() {
       <button class="icon-btn lime" style="width:30px;height:30px;" onclick="doSearch(document.getElementById('mobSearch').value)">→</button>
     </div>
     <div class="chips">
-      <button class="chip ${sourceFilter==='muzo'?'active':''}" onclick="loadSource('muzo')">All · Muzo FLAC</button>
+      <button class="chip ${sourceFilter==='apple'?'active':''}" onclick="loadSource('apple')">Apple Catalog</button>
+      <button class="chip ${sourceFilter==='muzo'?'active':''}" onclick="loadSource('muzo')">Muzo FLAC</button>
       <button class="chip ${sourceFilter==='jamendo'?'active':''}" onclick="loadSource('jamendo')">Jamendo FLAC</button>
-      <button class="chip ${sourceFilter==='audius'?'active':''}" onclick="loadSource('audius')">Trending</button>
     </div>
     ${hero ? `
       <div class="hero-stack" onclick="playTrack(currentTrack || tracks[0])">
@@ -662,7 +682,7 @@ window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("miniPlayBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePlay(); });
 
   render();
-  send({ cmd: "muzo_home", api_key: sGet("muzo_key", DEFAULT_MUZO) });
+  send({ cmd: "apple_home" });
 });
 </script>
 </body>

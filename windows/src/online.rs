@@ -730,6 +730,7 @@ pub fn fetch_itunes_charts() -> Vec<OnlineTrack> {
                     .and_then(|x| x.as_str())
                     .unwrap_or("")
                     .replace("100x100", "600x600");
+                let genre = t.get("primaryGenreName").and_then(|x| x.as_str()).unwrap_or("Music");
                 out.push(OnlineTrack {
                     id: format!("it:{id}"),
                     title: title.to_string(),
@@ -738,14 +739,208 @@ pub fn fetch_itunes_charts() -> Vec<OnlineTrack> {
                     cover,
                     duration_secs: t.get("trackTimeMillis").and_then(|m| m.as_f64()).unwrap_or(30000.0) / 1000.0,
                     stream_url: preview.to_string(),
-                    source: "iTunes / Apple".to_string(),
-                    quality_label: "Apple AAC · Preview".to_string(),
+                    source: "Apple Catalog".to_string(),
+                    quality_label: format!("{genre} · Auto-Resolve (Addon / Muzo / Preview)"),
                     badge: "APPLE".to_string(),
                 });
             }
         }
     }
     out
+}
+
+pub fn apple_home() -> HomeBundle {
+    let mut tracks = Vec::new();
+    let mut albums = Vec::new();
+    let mut artists = Vec::new();
+    std::thread::scope(|s| {
+        let h_t = s.spawn(fetch_itunes_charts);
+        let h_a = s.spawn(|| {
+            let mut list = Vec::new();
+            if let Some(v) = get_json("https://itunes.apple.com/search?term=2025+hits&entity=album&limit=10") {
+                if let Some(arr) = v.get("results").and_then(|r| r.as_array()) {
+                    for a in arr {
+                        let Some(id) = a.get("collectionId") else { continue };
+                        let Some(title) = a.get("collectionName").and_then(|x| x.as_str()) else { continue };
+                        let cover = a.get("artworkUrl100").and_then(|x| x.as_str()).unwrap_or("").replace("100x100", "600x600");
+                        list.push(OnlinePlaylist {
+                            id: format!("apple_album:{id}"),
+                            title: title.to_string(),
+                            creator: a.get("artistName").and_then(|x| x.as_str()).unwrap_or("Artist").to_string(),
+                            cover,
+                            nb_tracks: a.get("trackCount").and_then(|n| n.as_u64()).unwrap_or(0),
+                        });
+                    }
+                }
+            }
+            list
+        });
+        tracks = h_t.join().unwrap_or_default();
+        albums = h_a.join().unwrap_or_default();
+    });
+    let mut seen = std::collections::HashSet::new();
+    for t in &tracks {
+        if seen.insert(t.artist.clone()) {
+            artists.push(OnlineArtist { id: t.id.clone(), name: t.artist.clone(), picture: t.cover.clone() });
+            if artists.len() >= 10 { break; }
+        }
+    }
+    HomeBundle { tracks, playlists: Vec::new(), albums, artists }
+}
+
+pub fn apple_search(query: &str) -> SearchBundle {
+    let q = enc(query.trim());
+    let mut tracks = Vec::new();
+    let mut albums = Vec::new();
+    if q.is_empty() {
+        return SearchBundle { tracks, albums, playlists: Vec::new(), artists: Vec::new() };
+    }
+    std::thread::scope(|s| {
+        let h_t = s.spawn(|| {
+            let mut list = Vec::new();
+            if let Some(v) = get_json(&format!("https://itunes.apple.com/search?term={q}&entity=song&limit=18")) {
+                if let Some(arr) = v.get("results").and_then(|r| r.as_array()) {
+                    for t in arr {
+                        let Some(title) = t.get("trackName").and_then(|x| x.as_str()) else { continue };
+                        let Some(preview) = t.get("previewUrl").and_then(|x| x.as_str()) else { continue };
+                        let id = t.get("trackId").map(|x| x.to_string()).unwrap_or_default();
+                        let cover = t.get("artworkUrl100").and_then(|x| x.as_str()).unwrap_or("").replace("100x100", "600x600");
+                        let genre = t.get("primaryGenreName").and_then(|x| x.as_str()).unwrap_or("Music");
+                        list.push(OnlineTrack {
+                            id: format!("it:{id}"),
+                            title: title.to_string(),
+                            artist: t.get("artistName").and_then(|x| x.as_str()).unwrap_or("Artist").to_string(),
+                            album: t.get("collectionName").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                            cover,
+                            duration_secs: t.get("trackTimeMillis").and_then(|m| m.as_f64()).unwrap_or(30000.0) / 1000.0,
+                            stream_url: preview.to_string(),
+                            source: "Apple Catalog".to_string(),
+                            quality_label: format!("{genre} · Auto-Resolve"),
+                            badge: "APPLE".to_string(),
+                        });
+                    }
+                }
+            }
+            list
+        });
+        let h_a = s.spawn(|| {
+            let mut list = Vec::new();
+            if let Some(v) = get_json(&format!("https://itunes.apple.com/search?term={q}&entity=album&limit=10")) {
+                if let Some(arr) = v.get("results").and_then(|r| r.as_array()) {
+                    for a in arr {
+                        let Some(id) = a.get("collectionId") else { continue };
+                        let Some(title) = a.get("collectionName").and_then(|x| x.as_str()) else { continue };
+                        let cover = a.get("artworkUrl100").and_then(|x| x.as_str()).unwrap_or("").replace("100x100", "600x600");
+                        list.push(OnlinePlaylist {
+                            id: format!("apple_album:{id}"),
+                            title: title.to_string(),
+                            creator: a.get("artistName").and_then(|x| x.as_str()).unwrap_or("Artist").to_string(),
+                            cover,
+                            nb_tracks: a.get("trackCount").and_then(|n| n.as_u64()).unwrap_or(0),
+                        });
+                    }
+                }
+            }
+            list
+        });
+        tracks = h_t.join().unwrap_or_default();
+        albums = h_a.join().unwrap_or_default();
+    });
+    let mut artists = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for t in &tracks {
+        if seen.insert(t.artist.clone()) {
+            artists.push(OnlineArtist { id: t.id.clone(), name: t.artist.clone(), picture: t.cover.clone() });
+            if artists.len() >= 10 { break; }
+        }
+    }
+    SearchBundle { tracks, albums, playlists: Vec::new(), artists }
+}
+
+pub fn apple_album_tracks(collection_id: &str) -> Vec<OnlineTrack> {
+    let cid = collection_id.trim_start_matches("apple_album:");
+    let mut out = Vec::new();
+    if let Some(v) = get_json(&format!("https://itunes.apple.com/lookup?id={}&entity=song", enc(cid))) {
+        if let Some(arr) = v.get("results").and_then(|r| r.as_array()) {
+            for t in arr {
+                if t.get("wrapperType").and_then(|w| w.as_str()) != Some("track") { continue; }
+                let Some(title) = t.get("trackName").and_then(|x| x.as_str()) else { continue };
+                let preview = t.get("previewUrl").and_then(|x| x.as_str()).unwrap_or("");
+                let id = t.get("trackId").map(|x| x.to_string()).unwrap_or_default();
+                let cover = t.get("artworkUrl100").and_then(|x| x.as_str()).unwrap_or("").replace("100x100", "600x600");
+                let genre = t.get("primaryGenreName").and_then(|x| x.as_str()).unwrap_or("Music");
+                out.push(OnlineTrack {
+                    id: format!("it:{id}"),
+                    title: title.to_string(),
+                    artist: t.get("artistName").and_then(|x| x.as_str()).unwrap_or("Artist").to_string(),
+                    album: t.get("collectionName").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                    cover,
+                    duration_secs: t.get("trackTimeMillis").and_then(|m| m.as_f64()).unwrap_or(30000.0) / 1000.0,
+                    stream_url: preview.to_string(),
+                    source: "Apple Album".to_string(),
+                    quality_label: format!("{genre} · Auto-Resolve"),
+                    badge: "APPLE".to_string(),
+                });
+            }
+        }
+    }
+    out
+}
+
+pub fn resolve_track_playback(
+    title: &str,
+    artist: &str,
+    bitchord_url: &str,
+    muzo_key: &str,
+    fallback_url: &str,
+    proxy_port: u16,
+) -> Value {
+    let q = format!("{artist} {title}");
+    // 1. Try self-hosted BitChord Addon
+    if !bitchord_url.trim().is_empty() {
+        let hits = bitchord_search(bitchord_url, &q);
+        if let Some(hit) = hits.first() {
+            if let Some(vid) = hit.stream_url.strip_prefix("bitchord:") {
+                if let Some((base, tid)) = vid.split_once('|') {
+                    if let Some(u) = bitchord_resolve_stream(base, tid) {
+                        return serde_json::json!({
+                            "url": u, "source": "BitChord Addon", "quality": hit.quality_label, "badge": hit.badge
+                        });
+                    }
+                }
+            } else if !hit.stream_url.is_empty() {
+                return serde_json::json!({
+                    "url": hit.stream_url, "source": "BitChord Addon", "quality": hit.quality_label, "badge": hit.badge
+                });
+            }
+        }
+    }
+    // 2. Try Muzo Lossless FLAC (via local proxy)
+    if !muzo_key.trim().is_empty() && proxy_port > 0 {
+        let m = muzo_search(&q, muzo_key);
+        if let Some(hit) = m.tracks.first() {
+            if let Some(vid) = hit.stream_url.strip_prefix("muzo:") {
+                let url = format!("http://127.0.0.1:{proxy_port}/muzo/{}?k={}", enc(vid), enc(muzo_key.trim()));
+                return serde_json::json!({
+                    "url": url, "source": "Muzo Lossless", "quality": "Lossless FLAC (Muzo)", "badge": "FLAC"
+                });
+            }
+        }
+    }
+    // 3. Try Audius full-length 320 kbps
+    if let Some(v) = get_json(&format!("https://api.audius.co/v1/tracks/search?query={}&app_name=AuraMusic&limit=1", enc(&q))) {
+        if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
+            if let Some(t) = parse_audius_tracks(arr).first() {
+                return serde_json::json!({
+                    "url": t.stream_url, "source": "Audius", "quality": "320 kbps Full Stream", "badge": "320K"
+                });
+            }
+        }
+    }
+    // 4. Fallback to Apple preview
+    serde_json::json!({
+        "url": fallback_url, "source": "Apple Preview", "quality": "Apple AAC · 30s Preview", "badge": "PREVIEW"
+    })
 }
 
 pub fn jamendo_home(client_id: &str) -> HomeBundle {

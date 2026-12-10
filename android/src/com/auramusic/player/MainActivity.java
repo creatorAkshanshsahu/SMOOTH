@@ -335,6 +335,54 @@ public class MainActivity extends Activity {
         return tracks;
     }
 
+    private JSONArray parseAppleTracks(String raw) {
+        JSONArray out = new JSONArray();
+        if (raw == null) return out;
+        try {
+            JSONArray res = new JSONObject(raw).optJSONArray("results");
+            if (res == null) return out;
+            for (int i = 0; i < res.length(); i++) {
+                JSONObject t = res.getJSONObject(i);
+                if (t.has("wrapperType") && !"track".equals(t.optString("wrapperType"))) continue;
+                String title = t.optString("trackName", "");
+                if (title.isEmpty()) continue;
+                JSONObject o = new JSONObject();
+                o.put("id", "it:" + t.optString("trackId", "" + i));
+                o.put("title", title);
+                o.put("artist", t.optString("artistName", "Artist"));
+                o.put("album", t.optString("collectionName", ""));
+                o.put("cover", t.optString("artworkUrl100", "").replace("100x100", "600x600"));
+                o.put("duration_secs", t.optDouble("trackTimeMillis", 30000) / 1000.0);
+                o.put("stream_url", t.optString("previewUrl", ""));
+                o.put("quality_label", t.optString("primaryGenreName", "Music") + " · Auto-Resolve");
+                o.put("badge", "APPLE");
+                out.put(o);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private JSONArray parseAppleAlbums(String raw) {
+        JSONArray out = new JSONArray();
+        if (raw == null) return out;
+        try {
+            JSONArray res = new JSONObject(raw).optJSONArray("results");
+            if (res == null) return out;
+            for (int i = 0; i < res.length(); i++) {
+                JSONObject a = res.getJSONObject(i);
+                String title = a.optString("collectionName", "");
+                if (title.isEmpty()) continue;
+                JSONObject o = new JSONObject();
+                o.put("id", "apple_album:" + a.optString("collectionId", ""));
+                o.put("title", title);
+                o.put("creator", a.optString("artistName", "Artist"));
+                o.put("cover", a.optString("artworkUrl100", "").replace("100x100", "600x600"));
+                out.put(o);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
     private JSONArray parseAudius(String raw) {
         JSONArray out = new JSONArray();
         if (raw == null) return out;
@@ -457,6 +505,104 @@ public class MainActivity extends Activity {
                                 mediaPlayer.setOnErrorListener((mp, what, extra) -> {
                                     playerPrepared = false;
                                     eval("window.__onError && window.__onError('Addon stream error (" + what + ")');");
+                                    return true;
+                                });
+                                mediaPlayer.prepareAsync();
+                            } catch (Exception ignored) {}
+                        });
+                    } else if ("apple_home".equals(cmd)) {
+                        JSONObject b = new JSONObject();
+                        b.put("tracks", parseAppleTracks(httpGet("https://itunes.apple.com/search?term=top+hits&entity=song&limit=16", null, null)));
+                        b.put("albums", parseAppleAlbums(httpGet("https://itunes.apple.com/search?term=2025+hits&entity=album&limit=10", null, null)));
+                        b.put("playlists", new JSONArray());
+                        eval("window.__onHomeLoaded && window.__onHomeLoaded(" + b.toString() + ");");
+                    } else if ("apple_search".equals(cmd)) {
+                        String q = enc(obj.optString("query", ""));
+                        JSONObject b = new JSONObject();
+                        b.put("tracks", parseAppleTracks(httpGet("https://itunes.apple.com/search?term=" + q + "&entity=song&limit=18", null, null)));
+                        b.put("albums", parseAppleAlbums(httpGet("https://itunes.apple.com/search?term=" + q + "&entity=album&limit=10", null, null)));
+                        b.put("playlists", new JSONArray());
+                        eval("window.__onSearchBundle && window.__onSearchBundle(" + b.toString() + ");");
+                    } else if ("apple_album".equals(cmd)) {
+                        String cid = enc(obj.optString("id", "").replace("apple_album:", ""));
+                        JSONArray tracks = parseAppleTracks(httpGet("https://itunes.apple.com/lookup?id=" + cid + "&entity=song", null, null));
+                        eval("window.__onPlaylistLoaded && window.__onPlaylistLoaded(" + tracks.toString() + ");");
+                    } else if ("resolve_play".equals(cmd)) {
+                        final int myGen = playGen.incrementAndGet();
+                        String title = obj.optString("title", "");
+                        String artist = obj.optString("artist", "");
+                        String q = enc((artist + " " + title).trim());
+                        String bc = obj.optString("bitchord_url", "").trim().replaceAll("/+$", "");
+                        String mk = obj.optString("muzo_key", "").trim();
+                        String fb = obj.optString("fallback_url", "");
+
+                        String resolvedUrl = null, srcName = "Apple Preview", qLabel = "Apple AAC · Preview", badge = "PREVIEW";
+                        // 1. Self-hosted BitChord Addon
+                        if (!bc.isEmpty()) {
+                            String raw = httpGet(bc + "/search?q=" + q, null, null);
+                            if (raw != null) {
+                                JSONArray arr = raw.trim().startsWith("[") ? new JSONArray(raw) : new JSONObject(raw).optJSONArray("results");
+                                if (arr != null && arr.length() > 0) {
+                                    JSONObject h = arr.getJSONObject(0);
+                                    String tid = h.optString("id", "");
+                                    String u = h.optString("url", h.optString("streamUrl", h.optString("audioUrl", "")));
+                                    if (u.isEmpty() && !tid.isEmpty()) {
+                                        String sr = httpGet(bc + "/stream/" + enc(tid), null, null);
+                                        if (sr != null && sr.trim().startsWith("{")) {
+                                            JSONObject sjo = new JSONObject(sr);
+                                            u = sjo.optString("url", sjo.optString("streamUrl", sjo.optString("audioUrl", "")));
+                                        }
+                                        if (u.isEmpty()) u = bc + "/audio/" + enc(tid);
+                                    }
+                                    if (!u.isEmpty()) {
+                                        resolvedUrl = u.startsWith("http") ? u : bc + u;
+                                        srcName = "BitChord Addon";
+                                        qLabel = h.optString("quality", "Lossless FLAC");
+                                        badge = "ADDON";
+                                    }
+                                }
+                            }
+                        }
+                        // 2. Muzo Lossless FLAC (via local proxy)
+                        if (resolvedUrl == null && !mk.isEmpty()) {
+                            JSONObject mb = parseMuzoBundle(httpGet("https://data.kouzu.in/api/v1/ytm/search?q=" + q, null, mk));
+                            JSONArray mt = mb.optJSONArray("tracks");
+                            if (mt != null && mt.length() > 0) {
+                                String vid = mt.getJSONObject(0).optString("stream_url", "").replace("muzo:", "");
+                                if (!vid.isEmpty()) {
+                                    for (int w = 0; w < 10 && proxyPort == 0; w++) Thread.sleep(30);
+                                    if (proxyPort > 0) {
+                                        resolvedUrl = "http://127.0.0.1:" + proxyPort + "/muzo/" + enc(vid) + "?k=" + enc(mk);
+                                        srcName = "Muzo Lossless"; qLabel = "Lossless FLAC (Muzo)"; badge = "FLAC";
+                                    }
+                                }
+                            }
+                        }
+                        // 3. Audius 320 kbps
+                        if (resolvedUrl == null) {
+                            JSONArray au = parseAudius(httpGet("https://api.audius.co/v1/tracks/search?query=" + q + "&app_name=AuraMusic&limit=1", null, null));
+                            if (au.length() > 0) {
+                                resolvedUrl = au.getJSONObject(0).optString("stream_url", null);
+                                srcName = "Audius"; qLabel = "320 kbps Full Stream"; badge = "320K";
+                            }
+                        }
+                        if (resolvedUrl == null) resolvedUrl = fb;
+                        if (playGen.get() != myGen || resolvedUrl == null || resolvedUrl.isEmpty()) return;
+
+                        JSONObject info = new JSONObject();
+                        info.put("source", srcName); info.put("quality", qLabel); info.put("badge", badge);
+                        eval("window.__onResolvedMeta && window.__onResolvedMeta(" + info.toString() + ");");
+
+                        final String playTarget = resolvedUrl;
+                        runOnUiThread(() -> {
+                            try {
+                                releasePlayer();
+                                mediaPlayer = newMusicPlayer();
+                                mediaPlayer.setDataSource(playTarget);
+                                mediaPlayer.setOnPreparedListener(mp -> { playerPrepared = true; applyEqToPlayer(); mp.start(); });
+                                mediaPlayer.setOnErrorListener((mp, what, extra) -> {
+                                    playerPrepared = false;
+                                    eval("window.__onError && window.__onError('Stream error (" + what + ")');");
                                     return true;
                                 });
                                 mediaPlayer.prepareAsync();

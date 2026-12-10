@@ -696,6 +696,16 @@ window.__onBitchordUrl = (u) => {
   playStream({ ...currentTrack, stream_url: u }, false);
 };
 
+window.__onResolvedPlay = (res) => {
+  if (!res || !res.url || !currentTrack) return;
+  currentTrack.quality_label = res.quality || currentTrack.quality_label;
+  currentTrack.badge = res.badge || currentTrack.badge;
+  updatePlayerBar();
+  renderFullNp();
+  showToast(`Playing via ${res.source} (${res.quality})`);
+  playStream({ ...currentTrack, stream_url: res.url }, false);
+};
+
 window.__onCustomHome = (res) => {
   if (!res || res.ok === false) {
     showToast("Connection failed: " + ((res && res.error) || "Could not reach server"));
@@ -726,21 +736,13 @@ function getMuzoKey() { return storeGet("muzo_key") || DEFAULT_MUZO_KEY; }
 function getJamendoId() { return storeGet("jamendo_id") || DEFAULT_JAMENDO_ID; }
 
 function loadHome() {
-  const mk = getMuzoKey();
-  if (mk) send({ cmd: "muzo_home", api_key: mk });
-  else send({ cmd: "fetch_home" });
+  send({ cmd: "apple_home" });
 }
 
 function runOnlineSearch() {
   const q = document.getElementById("searchInput").value.trim();
   if (!q) return;
-  const bcUrl = storeGet("bitchord_url");
-  const mk = getMuzoKey();
-  const qApp = storeGet("qobuz_app_id"), qTok = storeGet("qobuz_tok");
-  if (bcUrl && storeGet("bitchord_active") === "1") send({ cmd: "bitchord_search", base_url: bcUrl, query: q });
-  else if (mk) send({ cmd: "muzo_search", query: q, api_key: mk });
-  else if (qApp) send({ cmd: "qobuz_search", query: q, app_id: qApp, user_token: qTok });
-  else send({ cmd: "search_online", query: q });
+  send({ cmd: "apple_search", query: q });
 }
 
 function getActiveList() {
@@ -752,7 +754,18 @@ function getActiveList() {
 function playTrack(t) {
   if (!t) return;
   currentTrack = t; isPaused = false;
-  if (t.stream_url && t.stream_url.startsWith("muzo:")) {
+  if (String(t.id).startsWith("it:")) {
+    send({ cmd: "pause" });
+    showToast("Resolving Addon / Muzo / Backup for " + t.title + "...");
+    send({
+      cmd: "resolve_play",
+      title: t.title,
+      artist: t.artist,
+      bitchord_url: storeGet("bitchord_url"),
+      muzo_key: getMuzoKey(),
+      fallback_url: t.stream_url || ""
+    });
+  } else if (t.stream_url && t.stream_url.startsWith("muzo:")) {
     if (PROXY_PORT > 0) {
       send({ cmd: "pause" });
       const vid = encodeURIComponent(t.stream_url.slice(5));
@@ -809,7 +822,11 @@ function togglePlay() {
 
 function openCollection(kind, id, title) {
   activeListTitle = title;
-  send({ cmd: "muzo_collection", kind, id, api_key: getMuzoKey() });
+  if (String(id).startsWith("apple_album:")) {
+    send({ cmd: "apple_album", id: String(id) });
+  } else {
+    send({ cmd: "muzo_collection", kind, id, api_key: getMuzoKey() });
+  }
 }
 
 function nextTrack() {

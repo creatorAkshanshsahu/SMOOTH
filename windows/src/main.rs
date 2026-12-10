@@ -76,6 +76,20 @@ enum IpcCmd {
     BitchordSearch { base_url: String, query: String },
     #[serde(rename = "bitchord_play")]
     BitchordPlay { base_url: String, track_id: String },
+    #[serde(rename = "apple_home")]
+    AppleHome,
+    #[serde(rename = "apple_search")]
+    AppleSearch { query: String },
+    #[serde(rename = "apple_album")]
+    AppleAlbum { id: String },
+    #[serde(rename = "resolve_play")]
+    ResolvePlay {
+        title: String,
+        artist: String,
+        bitchord_url: String,
+        muzo_key: String,
+        fallback_url: String,
+    },
     #[serde(rename = "jamendo_home")]
     JamendoHome { client_id: String },
     #[serde(rename = "jamendo_search")]
@@ -389,6 +403,46 @@ fn main() -> wry::Result<()> {
                                 "window.__onBitchordUrl && window.__onBitchordUrl({j});"
                             )));
                         }
+                    });
+                }
+                IpcCmd::AppleHome => {
+                    let p = proxy_ipc.clone();
+                    std::thread::spawn(move || {
+                        let bundle = online::apple_home();
+                        let json = serde_json::to_string(&bundle).unwrap_or("{}".into());
+                        let _ = p.send_event(UserEvent::EvalJs(format!(
+                            "window.__onHomeLoaded && window.__onHomeLoaded({json});"
+                        )));
+                    });
+                }
+                IpcCmd::AppleSearch { query } => {
+                    let p = proxy_ipc.clone();
+                    std::thread::spawn(move || {
+                        let bundle = online::apple_search(&query);
+                        let json = serde_json::to_string(&bundle).unwrap_or("{}".into());
+                        let _ = p.send_event(UserEvent::EvalJs(format!(
+                            "window.__onSearchBundle && window.__onSearchBundle({json});"
+                        )));
+                    });
+                }
+                IpcCmd::AppleAlbum { id } => {
+                    let p = proxy_ipc.clone();
+                    std::thread::spawn(move || {
+                        let tracks = online::apple_album_tracks(&id);
+                        let json = serde_json::to_string(&tracks).unwrap_or("[]".into());
+                        let _ = p.send_event(UserEvent::EvalJs(format!(
+                            "window.__onPlaylistLoaded && window.__onPlaylistLoaded({json});"
+                        )));
+                    });
+                }
+                IpcCmd::ResolvePlay { title, artist, bitchord_url, muzo_key, fallback_url } => {
+                    let p = proxy_ipc.clone();
+                    std::thread::spawn(move || {
+                        let val = online::resolve_track_playback(&title, &artist, &bitchord_url, &muzo_key, &fallback_url, proxy_port);
+                        let json = serde_json::to_string(&val).unwrap_or("null".into());
+                        let _ = p.send_event(UserEvent::EvalJs(format!(
+                            "window.__onResolvedPlay && window.__onResolvedPlay({json});"
+                        )));
                     });
                 }
                 IpcCmd::JamendoHome { client_id } => {
