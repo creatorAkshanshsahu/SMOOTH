@@ -393,6 +393,54 @@ public class MainActivity extends Activity {
                             if (!ok) { res.put("ok", false); res.put("error", "Could not reach server or invalid JSON"); }
                         }
                         eval("window['" + cb + "'] && window['" + cb + "'](" + res.toString() + ");");
+                    } else if ("bitchord_search".equals(cmd)) {
+                        String base = obj.optString("base_url", "").trim().replaceAll("/+$", "");
+                        String q = enc(obj.optString("query", ""));
+                        String raw = httpGet(base + "/search?q=" + q, null, null);
+                        JSONArray out = new JSONArray();
+                        if (raw != null) {
+                            JSONArray arr = raw.trim().startsWith("[") ? new JSONArray(raw)
+                                : new JSONObject(raw).optJSONArray("results") != null ? new JSONObject(raw).optJSONArray("results")
+                                : new JSONObject(raw).optJSONArray("tracks");
+                            if (arr != null) {
+                                for (int i = 0; i < arr.length(); i++) {
+                                    JSONObject t = arr.getJSONObject(i);
+                                    String id = t.optString("id", "" + i);
+                                    String direct = t.optString("url", t.optString("streamUrl", t.optString("audioUrl", "")));
+                                    String streamUrl = direct.isEmpty() ? ("bitchord:" + base + "|" + id) : (direct.startsWith("http") ? direct : base + direct);
+                                    JSONObject o = new JSONObject();
+                                    o.put("id", "bc:" + id);
+                                    o.put("title", t.optString("title", t.optString("name", "Track")));
+                                    o.put("artist", t.optString("artist", "BitChord Addon"));
+                                    o.put("cover", t.optString("cover", t.optString("artwork", "")));
+                                    o.put("duration_secs", t.optDouble("duration", 200));
+                                    o.put("stream_url", streamUrl);
+                                    o.put("badge", t.optString("quality", "ADDON"));
+                                    out.put(o);
+                                }
+                            }
+                        }
+                        eval("window.__onSearchLoaded && window.__onSearchLoaded(" + out.toString() + ");");
+                    } else if ("bitchord_play".equals(cmd)) {
+                        String base = obj.optString("base_url", "").trim().replaceAll("/+$", "");
+                        String tid = enc(obj.optString("track_id", ""));
+                        String streamUrl = base + "/audio/" + tid;
+                        String raw = httpGet(base + "/stream/" + tid, null, null);
+                        if (raw != null && raw.trim().startsWith("{")) {
+                            JSONObject r = new JSONObject(raw);
+                            String u = r.optString("url", r.optString("streamUrl", r.optString("audioUrl", "")));
+                            if (!u.isEmpty()) streamUrl = u.startsWith("http") ? u : base + u;
+                        }
+                        final String finalUrl = streamUrl;
+                        runOnUiThread(() -> {
+                            try {
+                                releasePlayer();
+                                mediaPlayer = new MediaPlayer();
+                                mediaPlayer.setDataSource(finalUrl);
+                                mediaPlayer.setOnPreparedListener(mp -> { applyEqToPlayer(); mp.start(); });
+                                mediaPlayer.prepareAsync();
+                            } catch (Exception ignored) {}
+                        });
                     } else if ("play_url".equals(cmd)) {
                         final int myGen = playGen.incrementAndGet();
                         final String url = obj.optString("url", "");

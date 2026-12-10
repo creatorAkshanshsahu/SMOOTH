@@ -316,6 +316,26 @@
   .cassette-reels { display: flex; justify-content: space-around; align-items: center; background: #0b0b10; border-radius: 10px; padding: 12px; border: 1px solid rgba(255,255,255,0.12); }
   .reel { width: 42px; height: 42px; border-radius: 50%; border: 4px dashed var(--lime); }
 
+  /* Full-Screen Apple Music / BitChord Now Playing Overlay */
+  .full-np {
+    position: fixed; inset: 0; z-index: 50;
+    background: #0b0b10;
+    display: none; flex-direction: column; padding: 26px 40px 32px;
+  }
+  .full-np.open { display: flex; }
+  .full-np-bg {
+    position: absolute; inset: -40px; z-index: 0;
+    background-size: cover; background-position: center;
+    filter: blur(70px) brightness(0.32) saturate(1.4);
+    pointer-events: none;
+  }
+  .full-np-inner { position: relative; z-index: 1; flex: 1; display: grid; grid-template-columns: 1fr 1.15fr; gap: 48px; align-items: center; max-width: 1120px; width: 100%; margin: 0 auto; min-height: 0; }
+  .full-np-art { width: 300px; height: 300px; border-radius: 22px; background: #1e1f2b; overflow: hidden; box-shadow: 0 28px 70px rgba(0,0,0,0.68); margin: 0 auto 20px; display: flex; align-items: center; justify-content: center; font-size: 64px; }
+  .full-np-art img { width: 100%; height: 100%; object-fit: cover; }
+  .full-np-lyrics { height: 68vh; overflow-y: auto; padding-right: 12px; display: flex; flex-direction: column; gap: 14px; }
+  .full-np-lyrics::-webkit-scrollbar { width: 5px; }
+  .full-np-lyrics::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 99px; }
+
   /* Mobile View */
   .mobile-stage { flex: 1; display: none; align-items: center; justify-content: center; min-height: 0; }
   .mobile-stage.active { display: flex; }
@@ -394,11 +414,11 @@
       <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
     </button>
 
-    <div class="now-capsule">
+    <div class="now-capsule" id="nowCapsule" style="cursor:pointer;" title="Open Full Now Playing View">
       <div class="track-thumb" id="deskThumb" style="width:32px;height:32px;border-radius:8px;">♫</div>
       <div style="min-width:0; flex:1;">
         <div class="card-title" id="deskTitle">Loading Apple, Audius & Deezer...</div>
-        <div class="card-sub" id="deskSub">Click any track to play</div>
+        <div class="card-sub" id="deskSub">Click to open Full View</div>
       </div>
       <span class="q-badge" id="deskBadge">READY</span>
     </div>
@@ -435,6 +455,15 @@
       </div>
     </div>
   </div>
+</div>
+
+<div class="full-np" id="fullNp">
+  <div class="full-np-bg" id="fullNpBg"></div>
+  <div style="position:relative; z-index:2; display:flex; justify-content:space-between; align-items:center;">
+    <span class="pill-tag" id="fullNpBadge">NOW PLAYING</span>
+    <button class="icon-btn" id="btnCloseFullNp" title="Minimize">⌄</button>
+  </div>
+  <div class="full-np-inner" id="fullNpInner"></div>
 </div>
 
 <audio id="webAudio" crossorigin="anonymous"></audio>
@@ -488,6 +517,7 @@ let position = 0;
 let lyricsLines = ["Play any song to fetch live synced lyrics..."];
 let creditsInfo = "";
 
+let fullNpOpen = false;
 const audioCors = document.getElementById("webAudio");   // routed through the EQ (needs CORS)
 const audioPlain = document.getElementById("webAudioPlain"); // fallback: plays any stream, bypasses EQ
 let audioEl = audioCors;
@@ -651,6 +681,11 @@ window.__onAudiometaLoaded = (data) => {
   }
 };
 
+window.__onBitchordUrl = (u) => {
+  if (!u || !currentTrack) return;
+  playStream({ ...currentTrack, stream_url: u }, false);
+};
+
 window.__onCustomHome = (res) => {
   if (!res || res.ok === false) {
     showToast("Connection failed: " + ((res && res.error) || "Could not reach server"));
@@ -689,9 +724,11 @@ function loadHome() {
 function runOnlineSearch() {
   const q = document.getElementById("searchInput").value.trim();
   if (!q) return;
+  const bcUrl = storeGet("bitchord_url");
   const mk = getMuzoKey();
   const qApp = storeGet("qobuz_app_id"), qTok = storeGet("qobuz_tok");
-  if (mk) send({ cmd: "muzo_search", query: q, api_key: mk });
+  if (bcUrl && storeGet("bitchord_active") === "1") send({ cmd: "bitchord_search", base_url: bcUrl, query: q });
+  else if (mk) send({ cmd: "muzo_search", query: q, api_key: mk });
   else if (qApp) send({ cmd: "qobuz_search", query: q, app_id: qApp, user_token: qTok });
   else send({ cmd: "search_online", query: q });
 }
@@ -724,6 +761,10 @@ function playTrack(t) {
         api_key: getMuzoKey()
       });
     }
+  } else if (t.stream_url && t.stream_url.startsWith("bitchord:")) {
+    send({ cmd: "pause" });
+    const [base, tid] = t.stream_url.slice(9).split("|");
+    send({ cmd: "bitchord_play", base_url: base, track_id: tid });
   } else if (t.path) {
     streamGen++; stopWeb();
     send({ cmd: "play", path: t.path });
@@ -865,6 +906,43 @@ function updatePlayerBar() {
   document.getElementById("deskSeek").value = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
   document.getElementById("deskTime").textContent = fmtTime(position);
   document.getElementById("spatialBtn").textContent = spatialMode.toUpperCase();
+  const fSeek = document.getElementById("fullSeek");
+  const fT1 = document.getElementById("fullT1");
+  const fT2 = document.getElementById("fullT2");
+  if (fSeek) fSeek.value = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
+  if (fT1) fT1.textContent = fmtTime(position);
+  if (fT2) fT2.textContent = "-" + fmtTime(Math.max(0, duration - position));
+}
+
+function renderFullNp() {
+  const wrap = document.getElementById("fullNp");
+  wrap.classList.toggle("open", fullNpOpen);
+  if (!fullNpOpen) return;
+  const t = currentTrack || { title: "Select a track", artist: "Aura Music", quality_label: "Lossless", cover: "", badge: "READY" };
+  document.getElementById("fullNpBg").style.backgroundImage = t.cover ? `url('${t.cover}')` : "none";
+  document.getElementById("fullNpBadge").textContent = t.badge || "NOW PLAYING";
+  document.getElementById("fullNpInner").innerHTML = `
+    <div style="text-align:center;">
+      <div class="full-np-art">${t.cover ? `<img src="${t.cover}" />` : "♫"}</div>
+      <div style="font-size:24px; font-weight:700; letter-spacing:-0.3px;">${t.title}</div>
+      <div style="font-size:15px; color:var(--muted); margin:6px 0 18px;">${t.artist} · <span style="color:var(--lime);">${t.quality_label || ""}</span></div>
+      <input type="range" class="scrubber" id="fullSeek" min="0" max="100" value="${duration>0?(position/duration)*100:0}" onchange="seekTo(this.value)" />
+      <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin:6px 0 18px;">
+        <span id="fullT1">${fmtTime(position)}</span><span id="fullT2">-${fmtTime(Math.max(0, duration-position))}</span>
+      </div>
+      <div style="display:flex; justify-content:center; gap:18px; align-items:center;">
+        <button class="icon-btn" onclick="prevTrack()">⏮</button>
+        <button class="icon-btn lime" style="width:58px;height:58px;font-size:20px;" onclick="togglePlay()">${isPaused?"▶":"⏸"}</button>
+        <button class="icon-btn" onclick="nextTrack()">⏭</button>
+        <button class="chip" onclick="fullNpOpen=false; setTab('eq'); renderFullNp()">EQ</button>
+      </div>
+    </div>
+    <div>
+      <div class="full-np-lyrics">
+        ${lyricsLines.map((l, idx) => `<div style="font-size:${idx===1?'26px':'20px'}; font-weight:${idx===1?700:600}; color:${idx===1?'#fff':'rgba(255,255,255,0.36)'}; line-height:1.35;">${l}</div>`).join("")}
+      </div>
+      ${creditsInfo ? `<div style="margin-top:14px; font-size:12px; color:var(--muted);">${creditsInfo}</div>` : ""}
+    </div>`;
 }
 
 function setShell(s) {
@@ -949,7 +1027,7 @@ function renderDesktop() {
       <div class="field-box"><label>Self-Hosted BitChord Addon URL (e.g. your Telegram-Music-Addon)</label>
         <div style="display:flex; gap:8px;">
           <input id="bitchordUrl" style="flex:1;" placeholder="http://localhost:3000" value="${storeGet('bitchord_url')}" onchange="storeSet('bitchord_url',this.value)" />
-          <button class="chip active" onclick="const u=document.getElementById('bitchordUrl').value.trim(); if(!u){showToast('Enter addon URL first');return;} storeSet('bitchord_url',u); showToast('Connecting to addon...'); send({cmd:'custom_get', url:u, token:'', cb:'__onCustomHome'})">Connect Addon</button>
+          <button class="chip active" onclick="const u=document.getElementById('bitchordUrl').value.trim(); if(!u){showToast('Enter addon URL first');return;} storeSet('bitchord_url',u); storeSet('bitchord_active','1'); showToast('Connecting to BitChord addon...'); send({cmd:'custom_get', url:u, token:'', cb:'__onCustomHome'})">Connect Addon</button>
         </div>
       </div>
       <div class="field-box"><label>Qobuz App ID</label><input placeholder="Your Qobuz app_id..." value="${storeGet('qobuz_app_id')}" onchange="storeSet('qobuz_app_id',this.value)" /></div>
@@ -1144,7 +1222,7 @@ function renderMobile() {
     </div>`;
 }
 
-function renderAll() { if (shell === "desktop") renderDesktop(); else renderMobile(); }
+function renderAll() { if (shell === "desktop") renderDesktop(); else renderMobile(); renderFullNp(); }
 
 window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btnHomeRefresh").addEventListener("click", () => { setTab("home"); loadHome(); });
@@ -1158,6 +1236,8 @@ window.addEventListener("DOMContentLoaded", () => {
   ["home","np","radio","eq","settings"].forEach(k => {
     document.getElementById("mob-" + k).addEventListener("click", () => setMobTab(k));
   });
+  document.getElementById("nowCapsule").addEventListener("click", () => { fullNpOpen = true; renderFullNp(); });
+  document.getElementById("btnCloseFullNp").addEventListener("click", () => { fullNpOpen = false; renderFullNp(); });
   document.getElementById("btnPrev").addEventListener("click", prevTrack);
   document.getElementById("deskPlayBtn").addEventListener("click", togglePlay);
   document.getElementById("btnNext").addEventListener("click", nextTrack);

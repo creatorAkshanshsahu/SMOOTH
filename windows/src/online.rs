@@ -431,6 +431,59 @@ pub fn custom_connect(base_url: &str, token: &str) -> Value {
     serde_json::json!({ "ok": false, "error": last_err })
 }
 
+pub fn bitchord_search(base_url: &str, query: &str) -> Vec<OnlineTrack> {
+    let base = base_url.trim().trim_end_matches('/');
+    let mut out = Vec::new();
+    if base.is_empty() || query.trim().is_empty() {
+        return out;
+    }
+    let url = format!("{base}/search?q={}", enc(query.trim()));
+    let Some(v) = get_json(&url) else { return out; };
+    let arr = v
+        .as_array()
+        .or_else(|| v.get("results").and_then(|x| x.as_array()))
+        .or_else(|| v.get("tracks").and_then(|x| x.as_array()))
+        .or_else(|| v.get("items").and_then(|x| x.as_array()));
+    let Some(items) = arr else { return out; };
+    for (i, t) in items.iter().enumerate() {
+        let id = t.get("id").map(|x| x.to_string().trim_matches('"').to_string()).unwrap_or_else(|| i.to_string());
+        let title = t.get("title").or_else(|| t.get("name")).and_then(|x| x.as_str()).unwrap_or("Track").to_string();
+        let artist = t.get("artist").or_else(|| t.get("performer")).and_then(|x| x.as_str()).unwrap_or("BitChord Addon").to_string();
+        let album = t.get("album").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let cover = t.get("cover").or_else(|| t.get("artwork")).or_else(|| t.get("thumbnail")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let q = t.get("quality").or_else(|| t.get("format")).and_then(|x| x.as_str()).unwrap_or("FLAC").to_string();
+        let direct = t.get("url").or_else(|| t.get("streamUrl")).or_else(|| t.get("audioUrl")).and_then(|x| x.as_str()).unwrap_or("");
+        let stream_url = if !direct.is_empty() {
+            if direct.starts_with("http") { direct.to_string() } else { format!("{base}{direct}") }
+        } else {
+            format!("bitchord:{base}|{id}")
+        };
+        out.push(OnlineTrack {
+            id: format!("bc:{id}"),
+            title,
+            artist,
+            album,
+            cover,
+            duration_secs: t.get("duration").and_then(|d| d.as_f64()).unwrap_or(200.0),
+            stream_url,
+            source: "BitChord Addon".to_string(),
+            quality_label: q.clone(),
+            badge: if q.to_lowercase().contains("atmos") { "ATMOS".into() } else if q.to_lowercase().contains("24") { "24-BIT".into() } else { "ADDON".into() },
+        });
+    }
+    out
+}
+
+pub fn bitchord_resolve_stream(base_url: &str, track_id: &str) -> Option<String> {
+    let base = base_url.trim().trim_end_matches('/');
+    if let Some(v) = get_json(&format!("{base}/stream/{}", enc(track_id))) {
+        if let Some(u) = v.get("url").or_else(|| v.get("streamUrl")).or_else(|| v.get("audioUrl")).and_then(|x| x.as_str()) {
+            return Some(if u.starts_with("http") { u.to_string() } else { format!("{base}{u}") });
+        }
+    }
+    Some(format!("{base}/audio/{}", enc(track_id)))
+}
+
 fn muzo_get(path: &str, api_key: &str) -> Option<Value> {
     let url = format!("https://data.kouzu.in{path}");
     ureq::get(&url)

@@ -353,6 +353,11 @@ function playTrack(t) {
     streamGen++; audioCors.pause(); audioPlain.pause();
     showToast("Loading FLAC: " + t.title);
     send({ cmd: "play_muzo", video_id: t.stream_url.slice(5), title: t.title, artist: t.artist, duration_secs: duration, api_key: sGet("muzo_key", DEFAULT_MUZO) });
+  } else if ((t.stream_url || "").startsWith("bitchord:")) {
+    streamGen++; audioCors.pause(); audioPlain.pause();
+    const [base, tid] = t.stream_url.slice(9).split("|");
+    showToast("Playing Addon: " + t.title);
+    send({ cmd: "bitchord_play", base_url: base, track_id: tid });
   } else if (t.stream_url) {
     streamGen++; audioCors.pause(); audioPlain.pause();
     showToast("Playing: " + t.title);
@@ -434,7 +439,9 @@ function loadSource(src) {
 function doSearch(q) {
   q = (q || "").trim();
   if (!q) return;
-  if (sourceFilter === "jamendo") send({ cmd: "jamendo_search", query: q, client_id: sGet("jamendo_id", DEFAULT_JAMENDO) });
+  const bcUrl = sGet("bitchord_url");
+  if (bcUrl && sGet("bitchord_active") === "1") send({ cmd: "bitchord_search", base_url: bcUrl, query: q });
+  else if (sourceFilter === "jamendo") send({ cmd: "jamendo_search", query: q, client_id: sGet("jamendo_id", DEFAULT_JAMENDO) });
   else send({ cmd: "muzo_search", query: q, api_key: sGet("muzo_key", DEFAULT_MUZO) });
 }
 
@@ -528,7 +535,7 @@ function render() {
       </div>
       <div class="field"><label>Self-Hosted BitChord Addon URL</label><input id="mobAddonUrl" placeholder="http://localhost:3000" value="${sGet('bitchord_url')}" onchange="sSet('bitchord_url',this.value)" /></div>
       <div class="chips">
-        <button class="chip active" onclick="const u=document.getElementById('mobAddonUrl').value.trim(); if(!u){showToast('Enter addon URL');return;} sSet('bitchord_url',u); showToast('Connecting...'); send({cmd:'custom_get', url:u, token:'', cb:'__onCustomHome'})">Connect Addon</button>
+        <button class="chip active" onclick="const u=document.getElementById('mobAddonUrl').value.trim(); if(!u){showToast('Enter addon URL');return;} sSet('bitchord_url',u); sSet('bitchord_active','1'); showToast('Connecting...'); send({cmd:'custom_get', url:u, token:'', cb:'__onCustomHome'})">Connect Addon</button>
         <button class="chip" onclick="loadSource('muzo'); setTab('home')">Reload Muzo</button>
       </div>
       <div class="field"><label>Muzo Data API Key (Lossless FLAC)</label><input value="${sGet('muzo_key', DEFAULT_MUZO)}" onchange="sSet('muzo_key',this.value)" /></div>

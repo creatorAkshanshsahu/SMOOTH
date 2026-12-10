@@ -70,6 +70,10 @@ enum IpcCmd {
     MuzoSearch { query: String, api_key: String },
     #[serde(rename = "muzo_collection")]
     MuzoCollection { kind: String, id: String, api_key: String },
+    #[serde(rename = "bitchord_search")]
+    BitchordSearch { base_url: String, query: String },
+    #[serde(rename = "bitchord_play")]
+    BitchordPlay { base_url: String, track_id: String },
     #[serde(rename = "jamendo_home")]
     JamendoHome { client_id: String },
     #[serde(rename = "jamendo_search")]
@@ -352,6 +356,27 @@ fn main() -> wry::Result<()> {
                         let _ = p.send_event(UserEvent::EvalJs(format!(
                             "window.__onPlaylistLoaded && window.__onPlaylistLoaded({json});"
                         )));
+                    });
+                }
+                IpcCmd::BitchordSearch { base_url, query } => {
+                    let p = proxy_ipc.clone();
+                    std::thread::spawn(move || {
+                        let tracks = online::bitchord_search(&base_url, &query);
+                        let json = serde_json::to_string(&tracks).unwrap_or("[]".into());
+                        let _ = p.send_event(UserEvent::EvalJs(format!(
+                            "window.__onSearchLoaded && window.__onSearchLoaded({json});"
+                        )));
+                    });
+                }
+                IpcCmd::BitchordPlay { base_url, track_id } => {
+                    let p = proxy_ipc.clone();
+                    std::thread::spawn(move || {
+                        if let Some(u) = online::bitchord_resolve_stream(&base_url, &track_id) {
+                            let j = serde_json::to_string(&u).unwrap_or("\"\"".into());
+                            let _ = p.send_event(UserEvent::EvalJs(format!(
+                                "window.__onBitchordUrl && window.__onBitchordUrl({j});"
+                            )));
+                        }
                     });
                 }
                 IpcCmd::JamendoHome { client_id } => {
