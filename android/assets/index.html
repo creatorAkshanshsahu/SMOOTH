@@ -215,7 +215,20 @@ let skin = "circle";
 let lyrics = ["Play any song to load synced lyrics..."];
 let credits = "";
 let eqBands = [0,0,0,0,0];
+let crossfadeSecs = parseInt(sGet("crossfade_secs", "0")) || 0;
 let audioQuality = sGet("audio_quality", "hires");
+const MOB_EQ_PRESETS = {
+  "Flat": [0,0,0,0,0],
+  "Acoustic": [3,1,2,2,1],
+  "Bass Boost": [6,3,0,0,0],
+  "Vocal": [-3,1,4,2,-1],
+  "Loudness": [6,1,-1,2,5],
+  "Electronic": [5,1,0,2,4],
+  "Rock": [4,0,-1,2,3],
+  "Hip-Hop": [6,2,-1,1,2],
+  "Jazz": [3,1,1,2,2],
+  "Late Night": [3,1,1,-1,-3]
+};
 let streamGen = 0;
 
 
@@ -396,8 +409,11 @@ function render() {
 
   if (tab === "settings") {
     v.innerHTML = `
-      <div class="hdr"><div class="hdr-title">EQ & APIs</div></div>
-      <div class="sec-title"><span>5-Band Android Equalizer</span></div>
+      <div class="hdr"><div class="hdr-title">EQ, Crossfade & APIs</div></div>
+      <div class="sec-title"><span>5-Band Equalizer & BitChord Presets</span></div>
+      <div class="chips">
+        ${Object.keys(MOB_EQ_PRESETS).map(p => `<button class="chip" onclick="eqBands=[...MOB_EQ_PRESETS['${p}']]; send({cmd:'set_eq', bands:eqBands}); render()">${p}</button>`).join("")}
+      </div>
       <div class="eq-row">
         ${["60","230","910","3.6k","14k"].map((f, i) => `
           <div class="eq-col">
@@ -406,6 +422,10 @@ function render() {
               oninput="eqBands[${i}]=parseInt(this.value); this.previousElementSibling.textContent=this.value; send({cmd:'set_eq', bands:eqBands})" />
             <span style="font-size:10px;color:var(--muted);">${f}</span>
           </div>`).join("")}
+      </div>
+      <div class="field"><label>Equal-Power Crossfade: <b style="color:var(--lime);">${crossfadeSecs}s</b> (0–12s)</label>
+        <input type="range" min="0" max="12" step="1" value="${crossfadeSecs}" style="accent-color:var(--lime);"
+          oninput="crossfadeSecs=parseInt(this.value); sSet('crossfade_secs',String(crossfadeSecs)); send({cmd:'set_crossfade', secs:crossfadeSecs}); this.previousElementSibling.querySelector('b').textContent=crossfadeSecs+'s'" />
       </div>
       <div class="field"><label>Streaming Quality</label>
         <div class="chips" style="margin-bottom:4px;">

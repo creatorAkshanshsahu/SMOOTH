@@ -8,9 +8,13 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.audiofx.Equalizer;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -46,6 +50,10 @@ public class MainActivity extends Activity {
     private final ConcurrentHashMap<String, String> cdnCache = new ConcurrentHashMap<>();
 
     private volatile boolean playerPrepared = false;
+    private volatile int crossfadeSecs = 0;
+    private volatile boolean fadeTriggered = false;
+    private MediaSession mediaSession;
+    private PowerManager.WakeLock wakeLock;
 
     private final Runnable ticker = new Runnable() {
         @Override
@@ -55,6 +63,20 @@ public class MainActivity extends Activity {
                     boolean playing = mediaPlayer.isPlaying();
                     double pos = mediaPlayer.getCurrentPosition() / 1000.0;
                     double dur = mediaPlayer.getDuration() / 1000.0;
+                    // Equal-power crossfade ramp near end of track
+                    if (playing && crossfadeSecs > 0 && dur > crossfadeSecs + 2) {
+                        double rem = dur - pos;
+                        if (rem <= crossfadeSecs && rem > 0) {
+                            float g = (float) Math.sin((rem / crossfadeSecs) * (Math.PI / 2.0));
+                            mediaPlayer.setVolume(g, g);
+                            if (rem <= 0.6 && !fadeTriggered) {
+                                fadeTriggered = true;
+                                eval("window.__onEnded && window.__onEnded()");
+                            }
+                        } else {
+                            mediaPlayer.setVolume(1f, 1f);
+                        }
+                    }
                     JSONObject st = new JSONObject();
                     st.put("paused", !playing);
                     st.put("position", pos);
@@ -85,9 +107,25 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new AuraBridge(), "AuraBridge");
         webView.setWebViewClient(new WebViewClient());
         setContentView(webView);
+        initMediaSession();
         startLocalProxy();
         webView.loadUrl("file:///android_asset/index.html");
         handler.postDelayed(ticker, 500);
+    }
+
+    private void initMediaSession() {
+        try {
+            mediaSession = new MediaSession(this, "AuraMusicSession");
+            mediaSession.setCallback(new MediaSession.Callback() {
+                @Override public void onPlay() { if (mediaPlayer != null && playerPrepared) mediaPlayer.start(); }
+                @Override public void onPause() { if (mediaPlayer != null && playerPrepared) mediaPlayer.pause(); }
+                @Override public void onSkipToNext() { eval("window.__onEnded && window.__onEnded()"); }
+                @Override public void onSkipToPrevious() { eval("prevTrack && prevTrack()"); }
+            });
+            mediaSession.setActive(true);
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AuraMusic::Playback");
+        } catch (Exception ignored) {}
     }
 
     private void startLocalProxy() {
@@ -176,12 +214,16 @@ public class MainActivity extends Activity {
 
     private void releasePlayer() {
         playerPrepared = false;
+        fadeTriggered = false;
+        try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Exception ignored) {}
         try { if (equalizer != null) { equalizer.release(); equalizer = null; } } catch (Exception ignored) {}
         try { if (mediaPlayer != null) { mediaPlayer.release(); mediaPlayer = null; } } catch (Exception ignored) {}
     }
 
     private MediaPlayer newMusicPlayer() {
+        try { if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire(60 * 60 * 1000L); } catch (Exception ignored) {}
         MediaPlayer mp = new MediaPlayer();
+        mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
         mp.setAudioAttributes(new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -628,6 +670,8 @@ public class MainActivity extends Activity {
                     } else if ("seek".equals(cmd)) {
                         final int ms = (int)(obj.optDouble("secs", 0) * 1000);
                         runOnUiThread(() -> { if (mediaPlayer != null && playerPrepared) mediaPlayer.seekTo(ms); });
+                    } else if ("set_crossfade".equals(cmd)) {
+                        crossfadeSecs = Math.max(0, Math.min(12, obj.optInt("secs", 0)));
                     } else if ("set_eq".equals(cmd)) {
                         JSONArray b = obj.optJSONArray("bands");
                         if (b != null) {
