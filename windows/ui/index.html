@@ -468,6 +468,7 @@ let tubeWarmth = 0;
 let djActive = false;
 let djNote = "";
 let spatialMode = "stereo";
+let audioQuality = storeGet("audio_quality", "hires"); // "hires" | "lossless" | "high" | "low"
 let eqEnabled = false;
 let eqBands = new Array(31).fill(0);
 
@@ -932,6 +933,12 @@ function renderDesktop() {
       <div class="field-box"><label>Muzo Data API Key (data.kouzu.in — 24-bit FLAC)</label><input placeholder="muzo_live_..." value="${getMuzoKey()}" onchange="storeSet('muzo_key',this.value)" /></div>
       <div class="field-box"><label>Jamendo Client ID (Free CC Lossless FLAC)</label><input placeholder="7f64b0b1" value="${getJamendoId()}" onchange="storeSet('jamendo_id',this.value)" /></div>
       <div class="field-box"><label>Audiometa.io API Key (BPM, Key & Play Counts)</label><input type="password" placeholder="Paste audiometa.io key..." value="${storeGet('audiometa_key')}" onchange="storeSet('audiometa_key',this.value)" /></div>
+      <div class="field-box"><label>Streaming Quality</label>
+        <div class="chip-row">
+          ${[["hires","Hi-Res"],["lossless","Lossless"],["high","High"],["low","Low"]].map(([k,lbl]) => `<button class="chip ${audioQuality===k?'active':''}" onclick="audioQuality='${k}';storeSet('audio_quality','${k}');renderAll()">${lbl}</button>`).join("")}
+        </div>
+      </div>
+      <div class="field-box"><label>Self-Hosted BitChord Addon URL (e.g. your Telegram-Music-Addon)</label><input id="bitchordUrl" placeholder="http://localhost:3000" value="${storeGet('bitchord_url')}" onchange="storeSet('bitchord_url',this.value)" /></div>
       <div class="field-box"><label>Qobuz App ID</label><input placeholder="Your Qobuz app_id..." value="${storeGet('qobuz_app_id')}" onchange="storeSet('qobuz_app_id',this.value)" /></div>
       <div class="field-box"><label>Qobuz user_auth_token</label><input type="password" placeholder="Your Qobuz user_auth_token..." value="${storeGet('qobuz_tok')}" onchange="storeSet('qobuz_tok',this.value)" /></div>
       <div class="field-box"><label>Custom / Local REST Server URL (e.g. qobuz-rest-api http://localhost:8000)</label><input id="customSrvUrl" placeholder="http://localhost:8000" value="${storeGet('custom_srv_url')}" onchange="storeSet('custom_srv_url',this.value)" /></div>
@@ -1031,6 +1038,7 @@ function renderDesktop() {
               <div class="track-thumb">${t.cover ? `<img src="${t.cover}" />` : "♫"}</div>
               <div class="track-meta"><div class="card-title">${t.title}</div><div class="card-sub">${t.artist}</div></div>
               <span class="pill-tag">${t.badge || "PLAY"}</span>
+              ${t.stream_url && !t.stream_url.startsWith("muzo:") ? `<a class="icon-btn" href="${t.stream_url}" download="${t.title}.flac" title="Download" onclick="event.stopPropagation()">↓</a>` : ""}
               <button class="icon-btn" onclick="toggleLike(getActiveList()[${i}].id, event)">${likedIds.has(t.id)?"♥":"♡"}</button>
             </div>
           `).join("")}

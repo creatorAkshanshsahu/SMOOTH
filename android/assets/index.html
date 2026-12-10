@@ -200,6 +200,7 @@ let skin = "circle";
 let lyrics = ["Play any song to load synced lyrics..."];
 let credits = "";
 let eqBands = [0,0,0,0,0];
+let audioQuality = sGet("audio_quality", "hires");
 let streamGen = 0;
 
 const audioCors = document.getElementById("webAudio");
@@ -497,6 +498,12 @@ function render() {
             <span style="font-size:10px;color:var(--muted);">${f}</span>
           </div>`).join("")}
       </div>
+      <div class="field"><label>Streaming Quality</label>
+        <div class="chips" style="margin-bottom:4px;">
+          ${[["hires","Hi-Res"],["lossless","Lossless"],["high","High"],["low","Low"]].map(([k,lbl]) => `<button class="chip ${audioQuality===k?'active':''}" onclick="audioQuality='${k}';sSet('audio_quality','${k}');render()">${lbl}</button>`).join("")}
+        </div>
+      </div>
+      <div class="field"><label>Self-Hosted BitChord Addon URL</label><input placeholder="http://localhost:3000" value="${sGet('bitchord_url')}" onchange="sSet('bitchord_url',this.value)" /></div>
       <div class="field"><label>Muzo Data API Key (Lossless FLAC)</label><input value="${sGet('muzo_key', DEFAULT_MUZO)}" onchange="sSet('muzo_key',this.value)" /></div>
       <div class="field"><label>Jamendo Client ID (Free CC FLAC)</label><input value="${sGet('jamendo_id', DEFAULT_JAMENDO)}" onchange="sSet('jamendo_id',this.value)" /></div>
       <button class="chip active" onclick="loadSource('muzo'); setTab('home')">Save & Reload</button>`;
