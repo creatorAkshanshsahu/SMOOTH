@@ -3,6 +3,7 @@ package com.auramusic.player;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.media.audiofx.Equalizer;
 import android.os.Bundle;
@@ -42,11 +43,13 @@ public class MainActivity extends Activity {
     private volatile int proxyPort = 0;
     private final ConcurrentHashMap<String, String> cdnCache = new ConcurrentHashMap<>();
 
+    private volatile boolean playerPrepared = false;
+
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
             try {
-                if (mediaPlayer != null) {
+                if (mediaPlayer != null && playerPrepared) {
                     boolean playing = mediaPlayer.isPlaying();
                     double pos = mediaPlayer.getCurrentPosition() / 1000.0;
                     double dur = mediaPlayer.getDuration() / 1000.0;
@@ -99,6 +102,8 @@ public class MainActivity extends Activity {
 
     private void handleProxySocket(Socket client) {
         try (Socket s = client) {
+            s.setTcpNoDelay(true);
+            s.setSendBufferSize(131072);
             BufferedReader br = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII));
             String reqLine = br.readLine();
             if (reqLine == null) return;
@@ -152,9 +157,10 @@ public class MainActivity extends Activity {
             hdr.append("Connection: close\r\n\r\n");
             out.write(hdr.toString().getBytes(StandardCharsets.US_ASCII));
             try (InputStream is = conn.getInputStream()) {
-                byte[] buf = new byte[32768];
+                byte[] buf = new byte[131072];
                 int n;
-                while ((n = is.read(buf)) != -1) out.write(buf, 0, n);
+                while ((n = is.read(buf)) != -1) { out.write(buf, 0, n); }
+                out.flush();
             }
         } catch (Exception ignored) {}
     }
@@ -167,8 +173,18 @@ public class MainActivity extends Activity {
     }
 
     private void releasePlayer() {
+        playerPrepared = false;
         try { if (equalizer != null) { equalizer.release(); equalizer = null; } } catch (Exception ignored) {}
         try { if (mediaPlayer != null) { mediaPlayer.release(); mediaPlayer = null; } } catch (Exception ignored) {}
+    }
+
+    private MediaPlayer newMusicPlayer() {
+        MediaPlayer mp = new MediaPlayer();
+        mp.setAudioAttributes(new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build());
+        return mp;
     }
 
     private void applyEqToPlayer() {
@@ -435,9 +451,14 @@ public class MainActivity extends Activity {
                         runOnUiThread(() -> {
                             try {
                                 releasePlayer();
-                                mediaPlayer = new MediaPlayer();
+                                mediaPlayer = newMusicPlayer();
                                 mediaPlayer.setDataSource(finalUrl);
-                                mediaPlayer.setOnPreparedListener(mp -> { applyEqToPlayer(); mp.start(); });
+                                mediaPlayer.setOnPreparedListener(mp -> { playerPrepared = true; applyEqToPlayer(); mp.start(); });
+                                mediaPlayer.setOnErrorListener((mp, what, extra) -> {
+                                    playerPrepared = false;
+                                    eval("window.__onError && window.__onError('Addon stream error (" + what + ")');");
+                                    return true;
+                                });
                                 mediaPlayer.prepareAsync();
                             } catch (Exception ignored) {}
                         });
@@ -448,10 +469,11 @@ public class MainActivity extends Activity {
                         runOnUiThread(() -> {
                             try {
                                 releasePlayer();
-                                mediaPlayer = new MediaPlayer();
+                                mediaPlayer = newMusicPlayer();
                                 mediaPlayer.setDataSource(url);
-                                mediaPlayer.setOnPreparedListener(mp -> { applyEqToPlayer(); mp.start(); });
+                                mediaPlayer.setOnPreparedListener(mp -> { playerPrepared = true; applyEqToPlayer(); mp.start(); });
                                 mediaPlayer.setOnErrorListener((mp, what, extra) -> {
+                                    playerPrepared = false;
                                     eval("window.__onError && window.__onError('Stream failed (" + what + ")');");
                                     return true;
                                 });
@@ -538,13 +560,15 @@ public class MainActivity extends Activity {
                         runOnUiThread(() -> {
                             try {
                                 releasePlayer();
-                                mediaPlayer = new MediaPlayer();
+                                mediaPlayer = newMusicPlayer();
                                 mediaPlayer.setDataSource(localStream);
                                 mediaPlayer.setOnPreparedListener(mp -> {
+                                    playerPrepared = true;
                                     applyEqToPlayer();
                                     mp.start();
                                 });
                                 mediaPlayer.setOnErrorListener((mp, what, extra) -> {
+                                    playerPrepared = false;
                                     eval("window.__onError && window.__onError('Stream error (" + what + ")');");
                                     return true;
                                 });

@@ -587,7 +587,8 @@ fn handle_proxy_conn(
     if client.write_all(hdr.as_bytes()).is_err() { return; }
 
     let mut r = resp.into_reader();
-    let mut buf = [0u8; 32768];
+    let _ = client.set_nodelay(true);
+    let mut buf = vec![0u8; 131072];
     while let Ok(n) = r.read(&mut buf) {
         if n == 0 { break; }
         if client.write_all(&buf[..n]).is_err() { break; }

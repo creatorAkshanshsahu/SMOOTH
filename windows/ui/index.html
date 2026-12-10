@@ -571,17 +571,19 @@ function stopWeb() { audioCors.pause(); audioPlain.pause(); }
 // Play a web stream. First try the EQ path (CORS); if the server blocks it or the
 // load fails, retry on a plain element so the track still plays (EQ bypassed).
 function playStream(t, plain) {
-  const el = plain ? audioPlain : audioCors;
-  (plain ? audioCors : audioPlain).pause();
+  // Use plain element unless EQ is actively enabled (prevents WebAudio Hi-Res FLAC buffer stutter & CORS retry delay)
+  const usePlain = plain || !eqEnabled;
+  const el = usePlain ? audioPlain : audioCors;
+  (usePlain ? audioCors : audioPlain).pause();
   audioEl = el;
-  if (!plain) {
+  if (!usePlain) {
     initWebAudioEq();
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
   }
   const gen = ++streamGen;
   const fail = () => {
     if (gen !== streamGen) return;
-    if (!plain) { playStream(t, true); return; }
+    if (!usePlain) { playStream(t, true); return; }
     isPaused = true; updatePlayerBar();
     showToast("Couldn't play \"" + t.title + "\" — stream unavailable. Try another track or source.");
   };
