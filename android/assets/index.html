@@ -188,6 +188,7 @@ const DEFAULT_JAMENDO = "7f64b0b1";
 let tab = "home";
 let sourceFilter = "muzo";
 let tracks = [];
+let recommended = [];
 let albums = [];
 let playlists = [];
 let listTitle = "Top Tracks";
@@ -279,6 +280,13 @@ window.__onSearchBundle = (b) => {
   tab = "home";
   render();
 };
+window.__onRelatedLoaded = (list) => {
+  if (Array.isArray(list) && list.length) {
+    recommended = list;
+    if (tab === "home") render();
+  }
+};
+
 window.__onPlaylistLoaded = (list) => {
   tracks = list || [];
   albums = [];
@@ -352,6 +360,7 @@ function playTrack(t) {
   if ((t.stream_url || "").startsWith("muzo:")) {
     streamGen++; audioCors.pause(); audioPlain.pause();
     showToast("Loading FLAC: " + t.title);
+    send({ cmd: "muzo_related", video_id: t.stream_url.slice(5), api_key: sGet("muzo_key", DEFAULT_MUZO) });
     send({ cmd: "play_muzo", video_id: t.stream_url.slice(5), title: t.title, artist: t.artist, duration_secs: duration, api_key: sGet("muzo_key", DEFAULT_MUZO) });
   } else if ((t.stream_url || "").startsWith("bitchord:")) {
     streamGen++; audioCors.pause(); audioPlain.pause();
@@ -581,6 +590,17 @@ function render() {
             <div class="h-art">${p.cover ? `<img src="${p.cover}" />` : "🎵"}</div>
             <div class="t-name" style="font-size:12.5px;">${p.title}</div>
             <div class="t-sub" style="font-size:11px;">Playlist</div>
+          </div>`).join("")}
+      </div>
+    ` : ""}
+    ${recommended.length ? `
+      <div class="sec-title"><span>Recommended For You</span></div>
+      <div class="h-strip">
+        ${recommended.slice(0, 10).map((r, i) => `
+          <div class="h-card" onclick="playTrack(recommended[${i}])">
+            <div class="h-art">${r.cover ? `<img src="${r.cover}" />` : "♫"}</div>
+            <div class="t-name" style="font-size:12.5px;">${r.title}</div>
+            <div class="t-sub" style="font-size:11px;">${r.artist}</div>
           </div>`).join("")}
       </div>
     ` : ""}

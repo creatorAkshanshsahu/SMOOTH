@@ -70,6 +70,8 @@ enum IpcCmd {
     MuzoSearch { query: String, api_key: String },
     #[serde(rename = "muzo_collection")]
     MuzoCollection { kind: String, id: String, api_key: String },
+    #[serde(rename = "muzo_related")]
+    MuzoRelated { video_id: String, api_key: String },
     #[serde(rename = "bitchord_search")]
     BitchordSearch { base_url: String, query: String },
     #[serde(rename = "bitchord_play")]
@@ -355,6 +357,16 @@ fn main() -> wry::Result<()> {
                         let json = serde_json::to_string(&tracks).unwrap_or("[]".into());
                         let _ = p.send_event(UserEvent::EvalJs(format!(
                             "window.__onPlaylistLoaded && window.__onPlaylistLoaded({json});"
+                        )));
+                    });
+                }
+                IpcCmd::MuzoRelated { video_id, api_key } => {
+                    let p = proxy_ipc.clone();
+                    std::thread::spawn(move || {
+                        let tracks = online::muzo_related(&video_id, &api_key);
+                        let json = serde_json::to_string(&tracks).unwrap_or("[]".into());
+                        let _ = p.send_event(UserEvent::EvalJs(format!(
+                            "window.__onRelatedLoaded && window.__onRelatedLoaded({json});"
                         )));
                     });
                 }

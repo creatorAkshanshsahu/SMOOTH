@@ -611,6 +611,22 @@ pub fn muzo_search(query: &str, api_key: &str) -> SearchBundle {
     SearchBundle { tracks: Vec::new(), albums: Vec::new(), playlists: Vec::new(), artists: Vec::new() }
 }
 
+pub fn muzo_related(video_id: &str, api_key: &str) -> Vec<OnlineTrack> {
+    if video_id.trim().is_empty() || api_key.trim().is_empty() {
+        return Vec::new();
+    }
+    if let Some(v) = muzo_get(&format!("/api/v1/ytm/related?id={}", enc(video_id.trim())), api_key) {
+        let b = parse_muzo_all(&v);
+        if !b.tracks.is_empty() {
+            return b.tracks;
+        }
+    }
+    if let Some(v) = muzo_get(&format!("/api/v1/ytm/next?id={}", enc(video_id.trim())), api_key) {
+        return parse_muzo_all(&v).tracks;
+    }
+    Vec::new()
+}
+
 pub fn muzo_collection_tracks(kind: &str, id: &str, api_key: &str) -> Vec<OnlineTrack> {
     let path = if kind == "album" {
         format!("/api/v1/ytm/album?id={}", enc(id))

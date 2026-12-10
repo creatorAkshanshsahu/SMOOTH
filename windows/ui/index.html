@@ -507,6 +507,7 @@ let albums = [];
 let artists = [];
 let radioStations = [];
 let radioTag = "flac";
+let recommendedTracks = [];
 let localTracks = [];
 let likedIds = new Set(JSON.parse(storeGet("aura_likes", "[]")));
 let activeListTitle = "Top Recommendation";
@@ -629,6 +630,13 @@ window.__onSearchLoaded = (tracks) => {
   renderAll();
 };
 
+window.__onRelatedLoaded = (list) => {
+  if (Array.isArray(list) && list.length) {
+    recommendedTracks = list;
+    renderAll();
+  }
+};
+
 window.__onPlaylistLoaded = (tracks) => {
   onlineTracks = tracks || [];
   albums = [];
@@ -747,6 +755,7 @@ function playTrack(t) {
       send({ cmd: "pause" });
       const vid = encodeURIComponent(t.stream_url.slice(5));
       const k = encodeURIComponent(getMuzoKey());
+      send({ cmd: "muzo_related", video_id: t.stream_url.slice(5), api_key: getMuzoKey() });
       playStream({ ...t, stream_url: `http://127.0.0.1:${PROXY_PORT}/muzo/${vid}?k=${k}` }, false);
     } else {
       streamGen++; stopWeb();
@@ -1122,15 +1131,15 @@ function renderDesktop() {
       </div>
 
       <div>
-        <div class="section-head"><h2>Continue Playing</h2></div>
+        <div class="section-head"><h2>${recommendedTracks.length ? "Recommended For You" : "Continue Playing"}</h2></div>
         <div class="continue-list">
-          ${tracks.slice(0, 4).map((t, i) => `
-            <div class="track-row ${currentTrack && currentTrack.id===t.id ? 'playing' : ''}" onclick="playTrack(getActiveList()[${i}])">
+          ${(recommendedTracks.length ? recommendedTracks : tracks).slice(0, 4).map((t, i) => `
+            <div class="track-row ${currentTrack && currentTrack.id===t.id ? 'playing' : ''}" onclick="playTrack((recommendedTracks.length ? recommendedTracks : getActiveList())[${i}])">
               <div class="track-thumb">${t.cover ? `<img src="${t.cover}" />` : "♫"}</div>
               <div class="track-meta"><div class="card-title">${t.title}</div><div class="card-sub">${t.artist}</div></div>
               <span class="pill-tag">${t.badge || "PLAY"}</span>
               ${t.stream_url && !t.stream_url.startsWith("muzo:") ? `<a class="icon-btn" href="${t.stream_url}" download="${t.title}.flac" title="Download" onclick="event.stopPropagation()">↓</a>` : ""}
-              <button class="icon-btn" onclick="toggleLike(getActiveList()[${i}].id, event)">${likedIds.has(t.id)?"♥":"♡"}</button>
+              <button class="icon-btn" onclick="toggleLike((recommendedTracks.length ? recommendedTracks : getActiveList())[${i}].id, event)">${likedIds.has(t.id)?"♥":"♡"}</button>
             </div>
           `).join("")}
         </div>

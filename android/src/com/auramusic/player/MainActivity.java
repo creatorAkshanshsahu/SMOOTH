@@ -472,6 +472,15 @@ public class MainActivity extends Activity {
                         String ep = "album".equals(kind) ? "/api/v1/ytm/album?id=" : "/api/v1/ytm/playlist?id=";
                         JSONArray tracks = parseMuzoCollection(httpGet("https://data.kouzu.in" + ep + id, null, key));
                         eval("window.__onPlaylistLoaded && window.__onPlaylistLoaded(" + tracks.toString() + ");");
+                    } else if ("muzo_related".equals(cmd)) {
+                        String key = obj.optString("api_key", "");
+                        String vid = enc(obj.optString("video_id", ""));
+                        JSONObject b = parseMuzoBundle(httpGet("https://data.kouzu.in/api/v1/ytm/related?id=" + vid, null, key));
+                        JSONArray rel = b.optJSONArray("tracks");
+                        if (rel == null || rel.length() == 0) {
+                            rel = parseMuzoBundle(httpGet("https://data.kouzu.in/api/v1/ytm/next?id=" + vid, null, key)).optJSONArray("tracks");
+                        }
+                        if (rel != null) eval("window.__onRelatedLoaded && window.__onRelatedLoaded(" + rel.toString() + ");");
                     } else if ("jamendo_home".equals(cmd)) {
                         String cid = enc(obj.optString("client_id", "7f64b0b1"));
                         JSONArray tracks = parseJamendo(httpGet("https://api.jamendo.com/v3.0/tracks/?client_id=" + cid + "&format=json&limit=20&order=popularity_total&audioformat=flac", null, null));
