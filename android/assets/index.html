@@ -192,6 +192,7 @@ let albums = [];
 let playlists = [];
 let listTitle = "Top Tracks";
 let radioStations = [];
+let radioTag = "flac";
 let currentTrack = null;
 let isPaused = true;
 let duration = 0;
@@ -287,6 +288,27 @@ window.__onPlaylistLoaded = (list) => {
   render();
 };
 
+window.__onCustomHome = (res) => {
+  if (!res || res.ok === false) {
+    showToast("Connection failed: " + ((res && res.error) || "Could not reach server"));
+    return;
+  }
+  const data = res.data || res;
+  const list = data.tracks || data.playlists || data.results || [];
+  if (Array.isArray(list) && list.length) {
+    tracks = list.map((x, i) => ({
+      id: String(x.id || i), title: x.title || x.name || "Untitled",
+      artist: x.artist || x.curator || "Addon", cover: x.artworkURL || x.cover || "",
+      duration_secs: x.duration || 180, stream_url: x.stream_url || x.url || "",
+      badge: x.isHiRes ? "24-BIT" : "CUSTOM"
+    }));
+    listTitle = "Connected: " + (data.name || "Addon"); tab = "home"; render();
+    showToast("Loaded " + list.length + " items");
+  } else {
+    showToast("Connected to " + (data.name || res.endpoint || "addon") + " (OK)");
+  }
+};
+
 function openCol(kind, id, title) {
   listTitle = title || "Collection";
   showToast("Opening " + listTitle + "...");
@@ -332,8 +354,9 @@ function playTrack(t) {
     showToast("Loading FLAC: " + t.title);
     send({ cmd: "play_muzo", video_id: t.stream_url.slice(5), title: t.title, artist: t.artist, duration_secs: duration, api_key: sGet("muzo_key", DEFAULT_MUZO) });
   } else if (t.stream_url) {
-    send({ cmd: "pause" });
-    playWebStream(t, false);
+    streamGen++; audioCors.pause(); audioPlain.pause();
+    showToast("Playing: " + t.title);
+    send({ cmd: "play_url", url: t.stream_url });
   }
   lyrics = ["Loading lyrics..."];
   send({ cmd: "fetch_lyrics", artist: t.artist, title: t.title });
@@ -471,7 +494,7 @@ function render() {
       <div class="hdr"><div class="hdr-title">Live Radio</div></div>
       <div class="chips">
         ${["flac","lofi","jazz","electronic","rock","ambient"].map(g =>
-          `<button class="chip" onclick="send({cmd:'fetch_radio',tag:'${g}'})">${g==='flac'?'FLAC LOSSLESS':g.toUpperCase()}</button>`
+          `<button class="chip ${radioTag===g?'active':''}" onclick="radioTag='${g}'; radioStations=[]; render(); showToast('Loading ${g.toUpperCase()} radio...'); send({cmd:'fetch_radio',tag:'${g}'})">${g==='flac'?'FLAC LOSSLESS':g.toUpperCase()}</button>`
         ).join("")}
       </div>
       <div class="track-list">
@@ -503,10 +526,13 @@ function render() {
           ${[["hires","Hi-Res"],["lossless","Lossless"],["high","High"],["low","Low"]].map(([k,lbl]) => `<button class="chip ${audioQuality===k?'active':''}" onclick="audioQuality='${k}';sSet('audio_quality','${k}');render()">${lbl}</button>`).join("")}
         </div>
       </div>
-      <div class="field"><label>Self-Hosted BitChord Addon URL</label><input placeholder="http://localhost:3000" value="${sGet('bitchord_url')}" onchange="sSet('bitchord_url',this.value)" /></div>
+      <div class="field"><label>Self-Hosted BitChord Addon URL</label><input id="mobAddonUrl" placeholder="http://localhost:3000" value="${sGet('bitchord_url')}" onchange="sSet('bitchord_url',this.value)" /></div>
+      <div class="chips">
+        <button class="chip active" onclick="const u=document.getElementById('mobAddonUrl').value.trim(); if(!u){showToast('Enter addon URL');return;} sSet('bitchord_url',u); showToast('Connecting...'); send({cmd:'custom_get', url:u, token:'', cb:'__onCustomHome'})">Connect Addon</button>
+        <button class="chip" onclick="loadSource('muzo'); setTab('home')">Reload Muzo</button>
+      </div>
       <div class="field"><label>Muzo Data API Key (Lossless FLAC)</label><input value="${sGet('muzo_key', DEFAULT_MUZO)}" onchange="sSet('muzo_key',this.value)" /></div>
-      <div class="field"><label>Jamendo Client ID (Free CC FLAC)</label><input value="${sGet('jamendo_id', DEFAULT_JAMENDO)}" onchange="sSet('jamendo_id',this.value)" /></div>
-      <button class="chip active" onclick="loadSource('muzo'); setTab('home')">Save & Reload</button>`;
+      <div class="field"><label>Jamendo Client ID (Free CC FLAC)</label><input value="${sGet('jamendo_id', DEFAULT_JAMENDO)}" onchange="sSet('jamendo_id',this.value)" /></div>`;
     return;
   }
 

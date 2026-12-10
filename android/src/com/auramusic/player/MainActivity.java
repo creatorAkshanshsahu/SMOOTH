@@ -364,7 +364,54 @@ public class MainActivity extends Activity {
                             String out = bundle.toString();
                             prefs.edit().putString("muzo_home_v2", out).apply();
                             eval("window.__onHomeLoaded && window.__onHomeLoaded(" + out + ");");
+                        } else if (cached == null) {
+                            JSONArray aud = parseAudius(httpGet("https://api.audius.co/v1/tracks/trending?app_name=AuraMusic&limit=16", null, null));
+                            JSONObject fb = new JSONObject();
+                            fb.put("tracks", aud);
+                            eval("window.__onHomeLoaded && window.__onHomeLoaded(" + fb.toString() + ");");
                         }
+                    } else if ("custom_get".equals(cmd)) {
+                        String base = obj.optString("url", "").trim().replaceAll("/+$", "");
+                        String tok = obj.optString("token", "");
+                        String cb = obj.optString("cb", "__onCustomHome");
+                        JSONObject res = new JSONObject();
+                        if (base.isEmpty()) {
+                            res.put("ok", false); res.put("error", "URL is empty");
+                        } else {
+                            String[] suffixes = new String[]{"/api/home", "/manifest.json", "/status", ""};
+                            boolean ok = false;
+                            for (String suf : suffixes) {
+                                String raw = httpGet(base + suf, tok, null);
+                                if (raw != null && raw.trim().startsWith("{")) {
+                                    res.put("ok", true);
+                                    res.put("endpoint", base + suf);
+                                    res.put("data", new JSONObject(raw));
+                                    ok = true;
+                                    break;
+                                }
+                            }
+                            if (!ok) { res.put("ok", false); res.put("error", "Could not reach server or invalid JSON"); }
+                        }
+                        eval("window['" + cb + "'] && window['" + cb + "'](" + res.toString() + ");");
+                    } else if ("play_url".equals(cmd)) {
+                        final int myGen = playGen.incrementAndGet();
+                        final String url = obj.optString("url", "");
+                        if (url.isEmpty() || playGen.get() != myGen) return;
+                        runOnUiThread(() -> {
+                            try {
+                                releasePlayer();
+                                mediaPlayer = new MediaPlayer();
+                                mediaPlayer.setDataSource(url);
+                                mediaPlayer.setOnPreparedListener(mp -> { applyEqToPlayer(); mp.start(); });
+                                mediaPlayer.setOnErrorListener((mp, what, extra) -> {
+                                    eval("window.__onError && window.__onError('Stream failed (" + what + ")');");
+                                    return true;
+                                });
+                                mediaPlayer.prepareAsync();
+                            } catch (Exception e) {
+                                eval("window.__onError && window.__onError('Stream error');");
+                            }
+                        });
                     } else if ("muzo_search".equals(cmd)) {
                         String key = obj.optString("api_key", "");
                         String q = enc(obj.optString("query", ""));

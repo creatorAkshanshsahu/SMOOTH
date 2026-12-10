@@ -402,12 +402,33 @@ pub fn fetch_archive_hires(query: &str) -> Vec<OnlineTrack> {
     out
 }
 
-pub fn custom_server_get(url: &str, token: &str) -> Option<Value> {
-    let mut req = ureq::get(url).set("User-Agent", "AuraMusic/0.1");
-    if !token.trim().is_empty() {
-        req = req.set("Authorization", &format!("Bearer {}", token.trim()));
+pub fn custom_connect(base_url: &str, token: &str) -> Value {
+    let base = base_url.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return serde_json::json!({ "ok": false, "error": "URL is empty" });
     }
-    req.call().ok()?.into_json::<Value>().ok()
+    let mut last_err = String::from("Could not reach server");
+    for suffix in ["/api/home", "/manifest.json", "/status", ""] {
+        let url = format!("{base}{suffix}");
+        let mut req = ureq::get(&url).set("User-Agent", "AuraMusic/1.0");
+        if !token.trim().is_empty() {
+            req = req.set("Authorization", &format!("Bearer {}", token.trim()));
+        }
+        match req.call() {
+            Ok(resp) => {
+                if let Ok(v) = resp.into_json::<Value>() {
+                    return serde_json::json!({ "ok": true, "endpoint": url, "data": v });
+                }
+            }
+            Err(ureq::Error::Status(code, _)) => {
+                last_err = format!("HTTP {code} on {suffix}");
+            }
+            Err(e) => {
+                last_err = format!("{e}");
+            }
+        }
+    }
+    serde_json::json!({ "ok": false, "error": last_err })
 }
 
 fn muzo_get(path: &str, api_key: &str) -> Option<Value> {
@@ -510,21 +531,21 @@ fn parse_muzo_all(v: &Value) -> SearchBundle {
 }
 
 pub fn muzo_home(api_key: &str) -> HomeBundle {
-    if let Some(v) = muzo_get("/api/v1/ytm/home", api_key) {
-        let b = parse_muzo_all(&v);
-        return HomeBundle {
-            tracks: b.tracks,
-            playlists: b.playlists,
-            albums: b.albums,
-            artists: b.artists,
-        };
+    if !api_key.trim().is_empty() {
+        if let Some(v) = muzo_get("/api/v1/ytm/home", api_key) {
+            let b = parse_muzo_all(&v);
+            if !b.tracks.is_empty() {
+                return HomeBundle {
+                    tracks: b.tracks,
+                    playlists: b.playlists,
+                    albums: b.albums,
+                    artists: b.artists,
+                };
+            }
+        }
     }
-    HomeBundle {
-        tracks: Vec::new(),
-        playlists: Vec::new(),
-        albums: Vec::new(),
-        artists: Vec::new(),
-    }
+    // Automatic fallback so Home never stays blank if Muzo quota/network fails
+    fetch_home_bundle()
 }
 
 pub fn muzo_search(query: &str, api_key: &str) -> SearchBundle {

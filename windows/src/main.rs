@@ -307,7 +307,7 @@ fn main() -> wry::Result<()> {
                 IpcCmd::CustomGet { url, token, cb } => {
                     let p = proxy_ipc.clone();
                     std::thread::spawn(move || {
-                        let val = online::custom_server_get(&url, &token);
+                        let val = online::custom_connect(&url, &token);
                         let json = serde_json::to_string(&val).unwrap_or("null".into());
                         let _ = p.send_event(UserEvent::EvalJs(format!(
                             "window['{cb}'] && window['{cb}']({json});"

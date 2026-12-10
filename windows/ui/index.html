@@ -477,6 +477,7 @@ let playlists = [];
 let albums = [];
 let artists = [];
 let radioStations = [];
+let radioTag = "flac";
 let localTracks = [];
 let likedIds = new Set(JSON.parse(storeGet("aura_likes", "[]")));
 let activeListTitle = "Top Recommendation";
@@ -650,19 +651,26 @@ window.__onAudiometaLoaded = (data) => {
   }
 };
 
-window.__onCustomHome = (data) => {
-  if (!data) { alert("Could not reach custom server or invalid JSON."); return; }
-  const list = data.tracks || data.playlists || [];
+window.__onCustomHome = (res) => {
+  if (!res || res.ok === false) {
+    showToast("Connection failed: " + ((res && res.error) || "Could not reach server"));
+    return;
+  }
+  const data = res.data || res;
+  const list = data.tracks || data.playlists || data.results || [];
   if (Array.isArray(list) && list.length) {
     onlineTracks = list.map((x, i) => ({
       id: String(x.id || i), title: x.title || x.name || "Untitled",
       artist: x.artist || x.curator || "Custom Server", album: x.album || "",
       cover: x.artworkURL || x.cover || "", duration_secs: x.duration || 180,
-      stream_url: x.stream_url || "", source: "Custom Server",
+      stream_url: x.stream_url || x.url || "", source: "Custom Server",
       quality_label: x.audioQuality || "Custom Backend",
       badge: x.isDolbyAtmos ? "ATMOS" : x.isHiRes ? "24-BIT" : "CUSTOM",
     }));
-    activeListTitle = "Custom Server"; deskTab = "home"; renderAll();
+    activeListTitle = "Connected: " + (res.endpoint || "Server"); deskTab = "home"; renderAll();
+    showToast("Loaded " + list.length + " items from " + (res.endpoint || "server"));
+  } else {
+    showToast("Connected to " + (data.name || res.endpoint || "server") + " (OK)");
   }
 };
 
@@ -938,13 +946,18 @@ function renderDesktop() {
           ${[["hires","Hi-Res"],["lossless","Lossless"],["high","High"],["low","Low"]].map(([k,lbl]) => `<button class="chip ${audioQuality===k?'active':''}" onclick="audioQuality='${k}';storeSet('audio_quality','${k}');renderAll()">${lbl}</button>`).join("")}
         </div>
       </div>
-      <div class="field-box"><label>Self-Hosted BitChord Addon URL (e.g. your Telegram-Music-Addon)</label><input id="bitchordUrl" placeholder="http://localhost:3000" value="${storeGet('bitchord_url')}" onchange="storeSet('bitchord_url',this.value)" /></div>
+      <div class="field-box"><label>Self-Hosted BitChord Addon URL (e.g. your Telegram-Music-Addon)</label>
+        <div style="display:flex; gap:8px;">
+          <input id="bitchordUrl" style="flex:1;" placeholder="http://localhost:3000" value="${storeGet('bitchord_url')}" onchange="storeSet('bitchord_url',this.value)" />
+          <button class="chip active" onclick="const u=document.getElementById('bitchordUrl').value.trim(); if(!u){showToast('Enter addon URL first');return;} storeSet('bitchord_url',u); showToast('Connecting to addon...'); send({cmd:'custom_get', url:u, token:'', cb:'__onCustomHome'})">Connect Addon</button>
+        </div>
+      </div>
       <div class="field-box"><label>Qobuz App ID</label><input placeholder="Your Qobuz app_id..." value="${storeGet('qobuz_app_id')}" onchange="storeSet('qobuz_app_id',this.value)" /></div>
       <div class="field-box"><label>Qobuz user_auth_token</label><input type="password" placeholder="Your Qobuz user_auth_token..." value="${storeGet('qobuz_tok')}" onchange="storeSet('qobuz_tok',this.value)" /></div>
       <div class="field-box"><label>Custom / Local REST Server URL (e.g. qobuz-rest-api http://localhost:8000)</label><input id="customSrvUrl" placeholder="http://localhost:8000" value="${storeGet('custom_srv_url')}" onchange="storeSet('custom_srv_url',this.value)" /></div>
       <div class="field-box"><label>Bearer Token (optional)</label><input id="customSrvTok" type="password" placeholder="Bearer token..." value="${storeGet('custom_srv_tok')}" onchange="storeSet('custom_srv_tok',this.value)" /></div>
       <div class="chip-row">
-        <button class="chip active" onclick="const u=document.getElementById('customSrvUrl').value.replace(/\\/$/,''); const t=document.getElementById('customSrvTok').value; if(u) send({cmd:'custom_get', url:u+'/api/home', token:t, cb:'__onCustomHome'})">Connect & Load /api/home</button>
+        <button class="chip active" onclick="const u=document.getElementById('customSrvUrl').value.trim(); const t=document.getElementById('customSrvTok').value; if(!u){showToast('Enter server URL first');return;} showToast('Connecting...'); send({cmd:'custom_get', url:u, token:t, cb:'__onCustomHome'})">Connect Server</button>
         <button class="chip" onclick="send({cmd:'pick_folder'})">Open Local FLAC Folder</button>
       </div>`;
     return;
@@ -953,7 +966,7 @@ function renderDesktop() {
     canvas.innerHTML = `
       <div class="section-head"><h2>Live Genre & Lossless FLAC Radio</h2></div>
       <div class="chip-row" style="margin-bottom:14px;">
-        ${["flac","lofi","jazz","electronic","rock","ambient","hiphop","classical"].map(g => `<button class="chip" onclick="send({cmd:'fetch_radio',tag:'${g}'})">${g==='flac'?'FLAC LOSSLESS':g.toUpperCase()}</button>`).join("")}
+        ${["flac","lofi","jazz","electronic","rock","ambient","hiphop","classical"].map(g => `<button class="chip ${radioTag===g?'active':''}" onclick="radioTag='${g}'; radioStations=[]; renderAll(); showToast('Loading ${g.toUpperCase()} stations...'); send({cmd:'fetch_radio',tag:'${g}'})">${g==='flac'?'FLAC LOSSLESS':g.toUpperCase()}</button>`).join("")}
       </div>
       <div class="continue-list">
         ${radioStations.map((s, i) => `
